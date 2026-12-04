@@ -1,7 +1,19 @@
 # Project status
 
 ## Current phase
-All roadmap phases (0 to 9) are complete. Tags `phase-3`, `phase-4` and `phase-5` mark those phases, `v1.6.0` is the release with Phases 3 to 6 and `v2.0.0` the go-live release with Phases 7 to 9. What comes next is the backlog after go-live in `docs/plan/05-roadmap.md`, section 5, and the real-pharmacy pilot.
+All roadmap phases (0 to 9) are complete, and version 2.1 adds the first pharmacy's requests (below). Tags `phase-3`, `phase-4` and `phase-5` mark those phases, `v1.6.0` is the release with Phases 3 to 6 and `v2.0.0` the go-live release with Phases 7 to 9. What comes next is the backlog after go-live in `docs/plan/05-roadmap.md`, section 5, and the real-pharmacy pilot.
+
+## Version 2.1 (requests from the first pharmacy)
+- Upgrade in place: one additive migration (`20261204100000_auto_orders_min_stock`: two columns on SupplierProduct, one on StockIntakeLine, all with defaults or empty). Installing 2.1 over 2.0.x backs up, applies it and keeps every existing row; rehearsed on a 2.0.4 database with the demo data, every row of every existing column compared before and after
+- Counter: per line rate, discount % and net rate (new permission `sales.netRate`, in all three templates); the receipt shows only the price charged. With `cost.view` each line shows its cost and profit and the sale its profit, on screen only. Search results name the supplier (of the batch sold next, else the latest purchase, else the preferred supplier)
+- Printing stays in the app window: every print button loads its page in a hidden frame of the same window (`printInPlace`); no window opens
+- Dates read day/month/year in every date field (`DateInput` behind `Input type="date"`), whatever the Windows region
+- Delete buttons: suppliers and customers (deleted when never used, otherwise made inactive and hidden, with a Deleted filter to bring them back), and medicines from Inventory, Low stock and the medicine page (archived when they have history; archived stock leaves the inventory lists and stock value)
+- Low stock button with a count in the top bar of the back office and the counter
+- Automatic supply orders: per supplier catalog entry, "order automatically", a quantity and the medicine's minimum stock. When stock plus what is on order falls to the minimum, the worker puts the medicine on the supplier's open automatic draft (or a new one) and notifies; a pharmacist checks, changes, approves, sends and prints it. Runs after every sale and stock change, every half hour and at start
+- Stock entry grid: a Min stock column, filled from the medicine; posting saves a changed minimum on the medicine
+- Two-factor sign-in: a shield button in the top bar, Cancel and sign out on the code and set-up screens, turning one's own off with the password when the phone is not at hand, and the Pharmacy Admin can stop requiring it for everyone from the set-up screen
+- 8 new integration tests (net rate, deletes, automatic orders, minimum stock, two-factor off) and a date parser test
 
 ## Phase 9 delivered (hardening and go-live)
 - Production setup: Caddy with automatic HTTPS in front; the app and worker in a non-root image on read-only file systems, with resource limits and rotated logs. Tested end to end on this machine, restore included

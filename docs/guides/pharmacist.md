@@ -28,6 +28,8 @@ When reviewing:
 - A line is coloured until it is matched to a medicine. Pick the right one, or create a new medicine from the line.
 - Check the batch, expiry, quantity and price on every line.
 - The app remembers how each supplier names its products, so the next bill from them matches better.
+- **Min stock** on each line shows the medicine's minimum stock. Change it there and posting saves it: the low stock list and automatic orders start at it.
+- Dates are typed day first everywhere, for example 04/12/2026.
 
 ## Expiry
 
@@ -41,6 +43,8 @@ When reviewing:
 - **Supply orders > Reorder** suggests what to order. It looks at stock, sales over the last 30 days, the supplier's delivery time and what is already on order.
 - One click makes a draft order for each supplier. Approve it, then print it or send it by WhatsApp.
 - When the goods arrive, receive them against the order. Anything that did not come stays pending.
+- **Automatic orders:** open the supplier, **Catalog**, edit a medicine and tick **Order this medicine from this supplier automatically**. Set the minimum stock and how many to order. When stock falls to the minimum, a draft order for that supplier appears in **Supply orders** with a notification. Check it, change it if needed, then approve, send and print it. Nothing is sent by itself.
+- **Low stock** in the top bar shows how many medicines are at or below their minimum, and opens the list.
 
 ## At the counter
 

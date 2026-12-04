@@ -19,6 +19,9 @@ Only you can enter balances from before the app.
 
 - **Users** adds staff and issues sign-in links or temporary passwords (send them by WhatsApp). You can reset a password, sign someone out everywhere, or switch an account off.
 - **Roles** lets you make your own roles, for example a senior cashier who may also cancel invoices. Every change is recorded in **Activity**.
+- **Two-factor sign-in:** the shield in the top bar turns your authenticator on or off. Without your phone, turn it off with your password. If the pharmacy requires it for everyone, **Stop requiring it for everyone** is on the same page (and in **Users**). The sign-in code screen also has **Cancel and sign out**.
+- **Deleting:** suppliers, customers and medicines have a delete button. One that was never used is deleted; one with bills or sales is removed from the lists and kept for the reports. Bring it back from the list's **Deleted** filter (medicines: **Archived**).
+- The new permission **Change a line's rate at the counter** (net rate) is in all three standard roles; leave it out of a custom role to stop it.
 
 ## Money
 
