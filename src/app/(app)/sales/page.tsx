@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Ban, Printer, Undo2 } from "lucide-react";
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Modal, PageHeader, Pagination, SearchInput, Select, TableSkeleton, TableWrap, Textarea, useToast } from "@/components/ui";
 import { useCan, useMoney } from "@/components/app-context";
-import { api, formatDateTime, qs, useApi, useDebounce } from "@/lib/client";
+import { api, formatDateTime, printInPlace, qs, useApi, useDebounce } from "@/lib/client";
 
 type Sale = { id: string; invoiceNo: string; createdAt: string; total: string; amountPaid: string; paymentMethod: string; status: "COMPLETED" | "CANCELLED"; customer: { name: string } | null; customerName: string | null; user: { name: string }; _count: { items: number; returns: number } };
 
@@ -49,7 +49,7 @@ export default function SalesPage() {
                   <td className="td text-right">{Number(s.total) - Number(s.amountPaid) > 0 ? <Badge tone="amber">{money(Number(s.total) - Number(s.amountPaid))}</Badge> : "-"}</td>
                   <td className="td">{s.status === "COMPLETED" ? <Badge tone="green">Completed</Badge> : <Badge tone="red">Cancelled</Badge>} {s._count.returns > 0 && <Badge tone="amber">Returns</Badge>}</td>
                   <td className="td"><div className="flex justify-end gap-1">
-                    <Button size="sm" variant="ghost" aria-label={`Print ${s.invoiceNo}`} onClick={() => window.open(`/invoice/${s.id}?print=1`, "_blank")}><Printer className="h-4 w-4" /></Button>
+                    <Button size="sm" variant="ghost" aria-label={`Print ${s.invoiceNo}`} onClick={() => printInPlace(`/invoice/${s.id}`)}><Printer className="h-4 w-4" /></Button>
                     {canReturn && s.status === "COMPLETED" && <Link href={`/returns/new?sale=${s.id}`} aria-label={`Return items from ${s.invoiceNo}`} title="Return items" className="inline-flex items-center rounded-lg px-2 py-1.5 hover:bg-muted"><Undo2 className="h-4 w-4" /></Link>}
                     {canCancel && s.status === "COMPLETED" && s._count.returns === 0 && <Button size="sm" variant="ghost" aria-label={`Cancel ${s.invoiceNo}`} onClick={() => setCancelling(s)}><Ban className="h-4 w-4 text-red-600" /></Button>}
                   </div></td>

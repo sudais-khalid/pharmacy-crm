@@ -110,3 +110,17 @@ export async function downloadPost(url: string, body: unknown, fallbackName: str
   a.href = href; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
+
+/**
+ * Prints one of the /invoice/... pages without leaving the current screen or opening a window: the page is
+ * loaded in a hidden frame of this window and prints itself there (it reads print=1 and embed=1).
+ */
+export function printInPlace(path: string) {
+  document.getElementById("print-frame")?.remove();
+  const frame = document.createElement("iframe");
+  frame.id = "print-frame";
+  frame.title = "Printing";
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  frame.src = `${path}${path.includes("?") ? "&" : "?"}print=1&embed=1`;
+  document.body.appendChild(frame);
+}

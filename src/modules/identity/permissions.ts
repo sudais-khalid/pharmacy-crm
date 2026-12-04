@@ -19,6 +19,7 @@ export const PERMISSION_CATALOG = [
   { key: "sales.cancel", group: "Sell", label: "Cancel invoices" },
   { key: "returns.create", group: "Sell", label: "Take back sold items and refund" },
   { key: "sales.overrideCredit", group: "Sell", label: "Sell on credit above a customer's limit" },
+  { key: "sales.netRate", group: "Sell", label: "Change a line's rate at the counter (net rate, line discount)" },
   { key: "cash.manage", group: "Sell", label: "Manage every cashier's cash session" },
   { key: "medicines.view", group: "Stock", label: "See medicines" },
   { key: "medicines.manage", group: "Stock", label: "Add and edit medicines and prices" },
@@ -53,7 +54,7 @@ export const ALL_PERMISSIONS: readonly Permission[] = PERMISSION_CATALOG.map((p)
 const KNOWN = new Set<string>(ALL_PERMISSIONS);
 export const isPermission = (p: string): p is Permission => KNOWN.has(p);
 
-const cashier: Permission[] = ["dashboard.view", "pos.use", "sales.view", "medicines.view", "inventory.view", "customers.view", "customers.manage", "customers.payments"];
+const cashier: Permission[] = ["dashboard.view", "pos.use", "sales.netRate", "sales.view","medicines.view", "inventory.view", "customers.view", "customers.manage", "customers.payments"];
 const pharmacist: Permission[] = [
   ...cashier,
   "sales.viewAll", "sales.reprint.any", "sales.cancel", "returns.create", "sales.overrideCredit",

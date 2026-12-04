@@ -1,4 +1,5 @@
 "use client";
+import { useEffect } from "react";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui";
 import { useApp } from "@/components/app-context";
@@ -9,6 +10,8 @@ import { ANYWHERE_KEYS, POS_KEYS, STOCK_ENTRY_KEYS, type KeyHelp } from "@/lib/s
 export default function ShortcutCard() {
   const { settings, permissions } = useApp();
   const menu = STAFF_NAV.filter((n) => navVisible(n, permissions, settings));
+  // opened by printInPlace (print=1): prints itself in the hidden frame
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("print") === "1") setTimeout(() => window.print(), 400); }, []);
   return (
     <div className="mx-auto max-w-[210mm] bg-white p-6 text-black print:p-0">
       <style>{`@page { size: A4; margin: 10mm; } @media print { .no-print { display: none !important; } }`}</style>

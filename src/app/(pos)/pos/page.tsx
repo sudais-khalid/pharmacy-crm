@@ -6,30 +6,24 @@ import { Badge, Button, Card, Checkbox, EmptyState, Input, Select, useToast, cn 
 import { useApp, useCan, useMoney } from "@/components/app-context";
 import { useShortcutHelp } from "@/components/shortcuts";
 import { useDrawer } from "@/components/pos-shell";
-import { api, formatDate, qs, useApi, useDebounce } from "@/lib/client";
+import { api, formatDate, printInPlace, qs, useApi, useDebounce } from "@/lib/client";
 
-type Result = { id: string; name: string; genericName: string | null; barcode: string | null; unit: string; prescriptionRequired: boolean; stock: number; price: string; nextExpiry: string | null; nextBatch: string | null; exactBarcode: boolean };
-type Line = { medicineId: string; name: string; price: number; stock: number; qty: number; rx: boolean };
+type Result = { id: string; name: string; genericName: string | null; barcode: string | null; unit: string; prescriptionRequired: boolean; stock: number; price: string; purchasePrice?: string; supplierName: string | null; nextExpiry: string | null; nextBatch: string | null; exactBarcode: boolean };
+/** price: the batch's sale price (rate); net / disc: the net rate and line discount % as typed; cost only with cost.view. */
+type Line = { medicineId: string; name: string; price: number; net: string; disc: string; cost: number | null; stock: number; qty: number; rx: boolean };
 type Cust = { id: string; name: string; phone: string | null; creditLimit: string; balance: string };
 type Method = "CASH" | "CARD" | "CREDIT";
 type Done = { id: string; invoiceNo: string; total: string; amountPaid: string; changeGiven: string };
 
 const cents = (n: number) => Math.round(n * 100);
+const netOf = (l: Line) => (l.net.trim() === "" ? NaN : Number(l.net));
 const METHODS: { m: Method; label: string; key: string }[] = [{ m: "CASH", label: "Cash", key: "F5" }, { m: "CARD", label: "Card", key: "F6" }, { m: "CREDIT", label: "Credit (udhaar)", key: "F7" }];
 const soon = (iso: string | null) => !!iso && new Date(iso).getTime() - Date.now() < 30 * 86_400_000;
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 
 /** Prints a receipt without leaving the counter: the receipt page prints itself inside a hidden frame. */
-function printReceipt(saleId: string) {
-  document.getElementById("receipt-frame")?.remove();
-  const frame = document.createElement("iframe");
-  frame.id = "receipt-frame";
-  frame.title = "Receipt";
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  frame.src = `/invoice/${saleId}?print=1&embed=1`;
-  document.body.appendChild(frame);
-}
+const printReceipt = (saleId: string) => printInPlace(`/invoice/${saleId}`);
 
 /** The counter (roadmap 5.1, 5.2, 5.9; UI plan, section 4.1). */
 export default function PosPage() {
@@ -37,6 +31,7 @@ export default function PosPage() {
   const toast = useToast();
   const { settings } = useApp();
   const canAddCustomer = useCan("customers.manage");
+  const canNetRate = useCan("sales.netRate");
   const { drawer, reload: reloadDrawer } = useDrawer();
   const searchRef = useRef<HTMLInputElement>(null);
   const tenderRef = useRef<HTMLInputElement>(null);
@@ -80,7 +75,7 @@ export default function PosPage() {
         return c.map((l, k) => (k === i ? { ...l, qty: l.qty + 1 } : l));
       }
       setSel(c.length);
-      return [...c, { medicineId: r.id, name: r.name, price: Number(r.price), stock: r.stock, qty: 1, rx: r.prescriptionRequired }];
+      return [...c, { medicineId: r.id, name: r.name, price: Number(r.price), net: Number(r.price).toFixed(2), disc: "", cost: r.purchasePrice !== undefined ? Number(r.purchasePrice) : null, stock: r.stock, qty: 1, rx: r.prescriptionRequired }];
     });
     if (soon(r.nextExpiry)) toast.info(`${r.name}: the batch sold first (${r.nextBatch}) expires ${formatDate(r.nextExpiry!)}. Mention it to the customer.`);
   }, [toast]);
@@ -97,7 +92,11 @@ export default function PosPage() {
   const changeQty = (i: number, d: number) => setCart((c) => c.flatMap((x, k) => (k !== i ? [x] : x.qty + d < 1 ? [] : [{ ...x, qty: Math.min(x.stock, x.qty + d) }])));
   const removeLine = (i: number) => { setCart((c) => c.filter((_, k) => k !== i)); setSel((s) => Math.max(0, Math.min(s, cart.length - 2))); };
 
-  const subtotalC = cart.reduce((s, l) => s + cents(l.price) * l.qty, 0);
+  // the net rate as typed, or the discount % worked into it; each keeps what the cashier typed
+  const setNet = (i: number, net: string) => setCart((c) => c.map((x, k) => (k !== i ? x : { ...x, net, disc: x.price > 0 && net.trim() !== "" && Number(net) <= x.price ? String(Math.round((1 - Number(net) / x.price) * 10000) / 100) : "" })));
+  const setDisc = (i: number, disc: string) => setCart((c) => c.map((x, k) => (k !== i ? x : { ...x, disc, net: (x.price * (1 - Math.min(100, Math.max(0, Number(disc) || 0)) / 100)).toFixed(2) })));
+  const badRate = cart.some((l) => !(netOf(l) >= 0));
+  const subtotalC = cart.reduce((s, l) => s + (badRate ? 0 : cents(netOf(l))) * l.qty, 0);
   const dv = Number(discountValue) || 0;
   const discountC = Math.min(subtotalC, discountType === "PERCENT" ? Math.round((subtotalC * Math.min(dv, 100)) / 100) : cents(dv));
   const totalC = subtotalC - discountC;
@@ -110,13 +109,17 @@ export default function PosPage() {
 
   const problem = useMemo(() => {
     if (!cart.length) return "Add at least one medicine";
+    if (badRate) return "Enter a net rate for every line";
     if (discountType === "PERCENT" && dv > 100) return "Discount cannot exceed 100%";
     if (discountType === "AMOUNT" && cents(dv) > subtotalC) return "Discount is more than the subtotal";
     if (balanceC > 0 && !customer) return "Choose a customer account to leave a balance on credit";
     if (hasRx && !rxOk) return "Confirm the prescription check";
     if (drawerBlocked) return "Open your cash drawer to take cash";
     return "";
-  }, [cart.length, discountType, dv, subtotalC, balanceC, customer, hasRx, rxOk, drawerBlocked]);
+  }, [cart.length, badRate, discountType, dv, subtotalC, balanceC, customer, hasRx, rxOk, drawerBlocked]);
+  // on screen only (cost.view): what the lines cost us and the profit after the bill discount; never printed
+  const costed = cart.length > 0 && cart.every((l) => l.cost !== null);
+  const profitC = costed ? totalC - cart.reduce((s, l) => s + Math.round(l.cost! * 100 * l.qty), 0) : 0;
 
   async function complete() {
     if (problem || submitting) { if (problem && cart.length) toast.error(problem); return; }
@@ -126,7 +129,7 @@ export default function PosPage() {
       const r = await api<Done>("/api/sales", {
         idempotencyKey: idemKey,
         body: {
-          customerId: customer?.id ?? null, items: cart.map((l) => ({ medicineId: l.medicineId, quantity: l.qty })), discountType, discountValue: dv, paymentMethod: method,
+          customerId: customer?.id ?? null, items: cart.map((l) => ({ medicineId: l.medicineId, quantity: l.qty, unitPrice: cents(netOf(l)) !== cents(l.price) ? netOf(l) : null })), discountType, discountValue: dv, paymentMethod: method,
           amountPaid: paidC / 100, cashTendered: method === "CASH" && tenderedC !== null ? tenderedC / 100 : null, note,
           customerName: customer ? null : walkName.trim() || null, customerPhone: customer ? null : walkPhone.trim() || null,
         },
@@ -205,6 +208,7 @@ export default function PosPage() {
                 className={cn("card flex w-full flex-col gap-1 p-3 text-left transition hover:border-primary disabled:cursor-not-allowed disabled:opacity-50", (i === hi || r.exactBarcode) && "border-primary ring-1 ring-primary")}>
                 <span className="flex items-start justify-between gap-2"><span className="font-medium leading-tight">{r.name}</span>{r.prescriptionRequired && <Badge tone="blue">Rx</Badge>}</span>
                 <span className="text-xs text-fg-muted">{r.genericName ?? r.unit}</span>
+                {r.supplierName && <span className="truncate text-xs text-fg-muted">Supplier: <span className="text-fg">{r.supplierName}</span></span>}
                 <span className="mt-1 flex items-center justify-between text-sm"><b>{money(r.price)}</b>{r.stock <= 0 ? <Badge tone="red">Out of stock</Badge> : <Badge tone={r.stock <= 10 ? "amber" : "green"}>{r.stock} in stock</Badge>}</span>
                 {r.nextExpiry && <span className={cn("text-[11px]", soon(r.nextExpiry) ? "font-medium text-warning" : "text-fg-muted")}>Batch {r.nextBatch}, expires {formatDate(r.nextExpiry)}</span>}
               </button>
@@ -259,14 +263,25 @@ export default function PosPage() {
               <ul className="divide-y divide-border" aria-label="Lines">
                 {cart.map((l, i) => (
                   <li key={l.medicineId} aria-current={i === sel ? "true" : undefined} onClick={() => setSel(i)} className={cn("flex items-center gap-2 px-3 py-2", i === sel && "bg-primary/5")}>
-                    <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{l.name} {l.rx && <Badge tone="blue">Rx</Badge>}</div><div className="text-xs text-fg-muted">{money(l.price)} each</div></div>
+                    <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{l.name} {l.rx && <Badge tone="blue">Rx</Badge>}</div>
+                      {canNetRate ? (
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
+                          <span>Rate {money(l.price)}</span>
+                          <label className="inline-flex items-center gap-1">Disc%<input aria-label={`Discount percent on ${l.name}`} type="number" min={0} max={100} step="0.01" inputMode="decimal" placeholder="0" className="input w-14 px-1 py-0.5 text-xs" value={l.disc} onFocus={() => setSel(i)} onChange={(e) => setDisc(i, e.target.value)} /></label>
+                          <label className="inline-flex items-center gap-1">Net<input aria-label={`Net rate of ${l.name}`} type="number" min={0} step="0.01" inputMode="decimal" className={cn("input w-20 px-1 py-0.5 text-xs", !(netOf(l) >= 0) && "border-danger")} value={l.net} onFocus={() => setSel(i)} onChange={(e) => setNet(i, e.target.value)} /></label>
+                        </div>
+                      ) : <div className="text-xs text-fg-muted">{money(l.price)} each</div>}
+                      {l.cost !== null && netOf(l) >= 0 && (
+                        <div className="text-xs"><span className="text-fg-muted">Cost {money(l.cost)}</span>, <span className={netOf(l) < l.cost ? "font-medium text-danger" : "text-success"}>profit {money(((cents(netOf(l)) - Math.round(l.cost * 100)) * l.qty) / 100)}</span></div>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1">
                       <Button size="sm" variant="secondary" aria-label={`Decrease ${l.name}`} onClick={() => changeQty(i, -1)}><Minus className="h-3.5 w-3.5" /></Button>
                       <input aria-label={`Quantity of ${l.name}`} type="number" min={1} max={l.stock} value={l.qty} className="input w-14 px-1 py-1 text-center" onFocus={() => setSel(i)}
                         onChange={(e) => { const n = Math.max(1, Math.min(l.stock, parseInt(e.target.value || "1", 10) || 1)); setCart((c) => c.map((x, k) => (k === i ? { ...x, qty: n } : x))); }} />
                       <Button size="sm" variant="secondary" aria-label={`Increase ${l.name}`} disabled={l.qty >= l.stock} onClick={() => changeQty(i, 1)}><Plus className="h-3.5 w-3.5" /></Button>
                     </div>
-                    <div className="w-20 text-right text-sm font-medium">{money((cents(l.price) * l.qty) / 100)}</div>
+                    <div className="w-20 text-right text-sm font-medium">{netOf(l) >= 0 ? money((cents(netOf(l)) * l.qty) / 100) : "-"}</div>
                     <Button size="sm" variant="ghost" aria-label={`Remove ${l.name}`} onClick={() => removeLine(i)}><Trash2 className="h-4 w-4 text-danger" /></Button>
                   </li>
                 ))}
@@ -290,6 +305,7 @@ export default function PosPage() {
               <div className="flex justify-between"><dt className="text-fg-muted">Subtotal</dt><dd>{money(subtotalC / 100)}</dd></div>
               {discountC > 0 && <div className="flex justify-between"><dt className="text-fg-muted">Discount</dt><dd>- {money(discountC / 100)}</dd></div>}
               <div className="flex justify-between border-t border-border pt-2 text-xl font-semibold"><dt>Total</dt><dd>{money(totalC / 100)}</dd></div>
+              {costed && !badRate && <div className="flex justify-between text-xs"><dt className="text-fg-muted">Profit on this sale (not printed)</dt><dd className={profitC < 0 ? "font-medium text-danger" : "font-medium text-success"}>{money(profitC / 100)}</dd></div>}
             </dl>
             <div role="radiogroup" aria-label="Payment method" className="grid grid-cols-3 gap-2">
               {METHODS.map(({ m, label, key }) => (

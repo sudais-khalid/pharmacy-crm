@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Keyboard } from "lucide-react";
 import { Modal } from "./ui";
 import { NEW_KEY, altLetter, isTyping, mnemonicParts } from "@/lib/shortcuts";
+import { printInPlace } from "@/lib/client";
 import type { NavItem } from "@/lib/navigation";
 
 /**
@@ -115,7 +116,7 @@ export function ShortcutProvider({ nav, palette = false, children }: { nav: NavI
               <li className="flex items-center justify-between gap-3"><span>Show this list</span><Keys keys="?" /></li>
               <li className="flex items-center justify-between gap-3"><span>Close a dialog</span><Keys keys="Esc" /></li>
             </ul>
-            <a href="/invoice/shortcuts" target="_blank" rel="noreferrer" className="mt-5 inline-block text-sm text-primary hover:underline">Print a shortcut card for the counter</a>
+            <button type="button" onClick={() => printInPlace("/invoice/shortcuts")} className="mt-5 inline-block text-sm text-primary hover:underline">Print a shortcut card for the counter</button>
           </section>
         </div>
       </Modal>

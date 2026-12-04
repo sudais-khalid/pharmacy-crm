@@ -4,7 +4,8 @@ import { money, optText } from "@/lib/validation";
 export const saleSchema = z.object({
   customerId: z.string().uuid().optional().nullable().or(z.literal("").transform(() => null)),
   items: z
-    .array(z.object({ medicineId: z.string().uuid(), quantity: z.coerce.number().int().min(1, "Quantity must be at least 1") }))
+    // unitPrice: the net rate typed at the counter; without it each batch sells at its own price
+    .array(z.object({ medicineId: z.string().uuid(), quantity: z.coerce.number().int().min(1, "Quantity must be at least 1"), unitPrice: money.optional().nullable() }))
     .min(1, "Add at least one medicine"),
   discountType: z.enum(["AMOUNT", "PERCENT"]).default("AMOUNT"),
   discountValue: money.default(0),

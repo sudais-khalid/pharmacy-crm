@@ -10,7 +10,8 @@ import { sessionForPayment } from "./cash";
 
 export type SaleInput = {
   customerId?: string | null;
-  items: { medicineId: string; quantity: number }[];
+  /** unitPrice: the net rate typed at the counter (sales.netRate); without it each batch sells at its own price. */
+  items: { medicineId: string; quantity: number; unitPrice?: number | null }[];
   discountType: "AMOUNT" | "PERCENT";
   discountValue: number;
   paymentMethod: "CASH" | "CARD" | "CREDIT";
@@ -37,7 +38,12 @@ export async function createSale(ctx: ServiceContext, input: SaleInput, opts: { 
   return runInTx(ctx, async (tx) => {
     // merge duplicate lines and lock in a stable order (avoids deadlocks between concurrent sales)
     const wanted = new Map<string, number>();
-    for (const l of input.items) wanted.set(l.medicineId, (wanted.get(l.medicineId) ?? 0) + l.quantity);
+    const netRate = new Map<string, Prisma.Decimal>();
+    for (const l of input.items) {
+      wanted.set(l.medicineId, (wanted.get(l.medicineId) ?? 0) + l.quantity);
+      if (l.unitPrice != null) netRate.set(l.medicineId, D(l.unitPrice).toDecimalPlaces(2));
+    }
+    if (netRate.size && !can(user, "sales.netRate")) throw new AppError(403, "You may not change the rate at the counter.");
     const medicineIds = [...wanted.keys()].sort();
 
     const customer = input.customerId ? await tx.customer.findUnique({ where: { id: input.customerId } }) : null;
@@ -69,7 +75,7 @@ export async function createSale(ctx: ServiceContext, input: SaleInput, opts: { 
       for (const b of batches) {
         if (remaining === 0) break;
         const take = Math.min(remaining, b.quantity);
-        const unitPrice = D(b.salePrice);
+        const unitPrice = netRate.get(medicineId) ?? D(b.salePrice);
         lines.push({
           medicineId, batchId: b.id, batchNumber: b.batchNumber, quantity: take, unitPrice,
           costPrice: D(b.purchasePrice), lineTotal: unitPrice.mul(take).toDecimalPlaces(2), newBalance: b.quantity - take,
@@ -143,7 +149,7 @@ export async function createSale(ctx: ServiceContext, input: SaleInput, opts: { 
 
     await audit(tx, ctx, {
       action: "sale.create", entity: "Sale", entityId: sale.id,
-      after: { invoiceNo, total, amountPaid: paid, discount, paymentMethod: input.paymentMethod, customerId: customer?.id ?? null, lines: lines.length },
+      after: { invoiceNo, total, amountPaid: paid, discount, paymentMethod: input.paymentMethod, customerId: customer?.id ?? null, lines: lines.length, ...(netRate.size ? { netRates: Object.fromEntries(netRate) } : {}) },
     });
     await emit(tx, "SaleCompleted", { saleId: sale.id, invoiceNo, medicineIds, customerId: customer?.id ?? null });
     return sale;

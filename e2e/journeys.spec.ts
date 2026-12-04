@@ -140,7 +140,7 @@ test("a cashier gets an account, opens the drawer, sells and prints the receipt"
   await expect(last).toContainText("INV-");
   state.invoice = (await last.locator("b").textContent())!.trim();
   // the receipt printed in place: the same page, opened on its own
-  const src = await cashier.locator("#receipt-frame").getAttribute("src");
+  const src = await cashier.locator("#print-frame").getAttribute("src");
   const receipt = await cashier.context().newPage();
   await receipt.goto(src!.replace("print=1&", ""));
   await expect(receipt.getByText(state.invoice).first()).toBeVisible();
