@@ -3,10 +3,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
-import { LogOut, Menu, Moon, Pill, Search, Sun, X } from "lucide-react";
+import { LogOut, Menu, Moon, Pill, Search, ShieldCheck, Sun, X } from "lucide-react";
 import { AppContext, type AppCtx } from "./app-context";
 import { MnemonicLabel, ShortcutHelpButton, ShortcutProvider } from "./shortcuts";
 import { NotificationBell } from "./notification-bell";
+import { LowStockLink } from "./low-stock-link";
 import { CommandPalette, openCommandPalette } from "./command-palette";
 import { cn } from "./ui";
 import { api, formatDate } from "@/lib/client";
@@ -101,11 +102,13 @@ export function Shell({ ctx, children }: { ctx: AppCtx; children: React.ReactNod
             <span className="text-sm text-fg-muted">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}</span>
           </div>
           <div className="flex items-center gap-2">
+            <LowStockLink />
             {!ctx.support && <NotificationBell className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" />}
             <ShortcutHelpButton className="hidden rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 sm:block" />
             <button onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label="Toggle dark mode" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
               {mounted && resolvedTheme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
             </button>
+            {!ctx.support && <Link href="/account/two-factor" aria-label="Two-factor sign-in (authenticator): turn it on or off" title="Two-factor sign-in (authenticator): turn it on or off" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"><ShieldCheck className="h-5 w-5" aria-hidden /></Link>}
             <div className="hidden text-right leading-tight sm:block">
               <p className="text-sm font-medium">{ctx.support ? ctx.user.name : <Link href="/account/two-factor" className="hover:underline" title="Your sign-in security">{ctx.user.name}</Link>}</p>
               <p className="text-xs text-fg-muted">{ctx.user.role.name}</p>

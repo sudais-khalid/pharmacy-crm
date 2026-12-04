@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import QRCode from "qrcode";
 import { platformDb } from "@/lib/platform-db";
 import { runInTx } from "@/lib/db";
@@ -90,12 +91,25 @@ export async function verifyStaffSecondFactor(userId: string, input: { code?: st
   throw new AppError(401, "That code is not valid.", { fields: { code: "Not valid" } });
 }
 
-/** Turns one's own two-factor sign-in off, with a current code; not while the pharmacy requires it. */
-export async function disableOwnSecondFactor(userId: string, code: string, meta: Meta = {}) {
+/**
+ * Turns one's own two-factor sign-in off, with a current code or the account password (for when the phone
+ * is not at hand: the person is already signed in); not while the pharmacy requires it for everyone.
+ */
+export async function disableOwnSecondFactor(userId: string, proof: string | { code?: string; password?: string }, meta: Meta = {}) {
+  const { code, password } = typeof proof === "string" ? { code: proof, password: undefined } : proof;
   const user = await account(userId);
   const settings = await platformDb.pharmacySettings.findUnique({ where: { pharmacyId: user.pharmacyId }, select: { requireStaffTotp: true } });
-  if (settings?.requireStaffTotp) throw new AppError(409, "Your pharmacy requires two-factor sign-in for everyone.");
-  await verifyStaffSecondFactor(userId, { code }, meta);
+  if (settings?.requireStaffTotp) throw new AppError(409, "Your pharmacy requires two-factor sign-in for everyone. The Pharmacy Admin can stop requiring it first.");
+  if (password) {
+    const bucket = `staff-mfa:${userId}`;
+    if (await isLimited(bucket, 6, WINDOW_MS)) throw new AppError(429, "Too many attempts. Try again in a few minutes.");
+    const row = await platformDb.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+    if (!(await bcrypt.compare(password, row.passwordHash))) {
+      await recordHit(bucket);
+      throw new AppError(401, "That password is not correct.", { fields: { password: "Not correct" } });
+    }
+    await clearBucket(bucket);
+  } else await verifyStaffSecondFactor(userId, { code }, meta);
   await platformDb.user.update({ where: { id: userId }, data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null, recoveryCodes: [] } });
   await audit(platformDb, staffCtx(user, meta), { action: "user.mfa.disable", entity: "User", entityId: userId, pharmacyId: user.pharmacyId });
   return { ok: true };

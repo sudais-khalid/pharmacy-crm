@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { route, readJson } from "@/lib/api";
+import { can } from "@/modules/identity";
 import { platformDb } from "@/lib/platform-db";
 import { confirmStaffEnrolment, setStaffSession, startStaffEnrolment } from "@/modules/identity";
 
 /** Own two-factor status; with ?start=1 also the secret and QR code to set it up. */
 export const GET = route(null, async ({ req, user }) => {
   const row = await platformDb.user.findUniqueOrThrow({ where: { id: user.id }, select: { totpEnabledAt: true, recoveryCodes: true, pharmacy: { select: { settings: { select: { requireStaffTotp: true } } } } } });
-  const status = { enabled: !!row.totpEnabledAt, required: row.pharmacy.settings?.requireStaffTotp ?? false, pending: user.secondFactor ?? null, recoveryCodesLeft: row.recoveryCodes.length };
+  const status = { enabled: !!row.totpEnabledAt, required: row.pharmacy.settings?.requireStaffTotp ?? false, pending: user.secondFactor ?? null, recoveryCodesLeft: row.recoveryCodes.length, canManage: can(user, "users.manage") };
   if (!status.enabled && req.nextUrl.searchParams.get("start") === "1") return { ...status, enrolment: await startStaffEnrolment(user.id) };
   return status;
 }, { allowSecondFactor: true });

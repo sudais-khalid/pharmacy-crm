@@ -6,7 +6,7 @@ import { Button, Card, Field, Input, Spinner } from "@/components/ui";
 import { api, useApi } from "@/lib/client";
 
 type Status = {
-  enabled: boolean; required: boolean; pending: "verify" | "enrol" | null; recoveryCodesLeft: number;
+  enabled: boolean; required: boolean; pending: "verify" | "enrol" | null; recoveryCodesLeft: number; canManage: boolean;
   enrolment?: { secret: string; uri: string; qrSvg: string };
 };
 
@@ -20,6 +20,7 @@ export default function TwoFactorPage() {
   const { data, error, reload } = useApi<Status>(`/api/auth/2fa${start ? "?start=1" : ""}`);
   const [code, setCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
+  const [usePassword, setUsePassword] = useState(false);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,6 +38,16 @@ export default function TwoFactorPage() {
     }
   }
   const home = () => { router.replace("/home"); router.refresh(); };
+  // the way out of these screens: back to the sign-in page
+  const signOut = async () => { await api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}); router.replace("/login"); router.refresh(); };
+  // the Pharmacy Admin may switch off the requirement for everyone (Users has the same switch)
+  const stopRequiring = () => run(async () => { await api("/api/users/security", { method: "PUT", body: { requireStaffTotp: false } }); if (data?.pending === "enrol") home(); else reload(); });
+  const ownerOff = data?.required && data.canManage && (
+    <div className="mt-4 rounded-lg border border-border p-3 text-sm">
+      <p>Your pharmacy asks everyone for an authenticator code. As the Pharmacy Admin you can switch that off.</p>
+      <Button variant="secondary" className="mt-2" loading={busy} onClick={stopRequiring}>Stop requiring it for everyone</Button>
+    </div>
+  );
 
   if (error) return <Shell><p role="alert" className="text-sm text-danger">{error}</p></Shell>;
   if (!data) return <Spinner />;
@@ -61,6 +72,7 @@ export default function TwoFactorPage() {
           <Button type="submit" loading={busy} className="w-full">Continue</Button>
           <button type="button" className="w-full text-center text-sm text-primary hover:underline" onClick={() => { setUseRecovery(!useRecovery); setCode(""); }}>{useRecovery ? "Use the app code instead" : "Lost your phone? Use a recovery code"}</button>
         </form>
+        <Button variant="ghost" className="mt-3 w-full" onClick={signOut}>Cancel and sign out</Button>
       </Shell>
     );
   }
@@ -83,6 +95,8 @@ export default function TwoFactorPage() {
             <Button type="submit" loading={busy} className="w-full">Turn on</Button>
           </form>
         )}
+        {ownerOff}
+        <Button variant="ghost" className="mt-3 w-full" onClick={data.pending === "enrol" ? signOut : home}>{data.pending === "enrol" ? "Cancel and sign out" : "Not now, back to the app"}</Button>
       </Shell>
     );
   }
@@ -92,10 +106,18 @@ export default function TwoFactorPage() {
       {data.enabled ? (
         <>
           <p className="text-sm">On. You have {data.recoveryCodesLeft} recovery code(s) left.</p>
+          {ownerOff}
           {!data.required && (
-            <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/auth/2fa/disable", { body: { code } }); setCode(""); reload(); }); }}>
-              <Field label="Code from your app, to turn it off" error={problem || undefined}><Input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" maxLength={6} required /></Field>
-              <Button type="submit" variant="secondary" loading={busy}>Turn off</Button>
+            <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/auth/2fa/disable", { body: usePassword ? { password: code } : { code } }); setCode(""); reload(); }); }}>
+              <Field label={usePassword ? "Your password, to turn it off" : "Code from your app, to turn it off"} error={problem || undefined}>
+                {usePassword
+                  ? <Input type="password" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="current-password" required />
+                  : <Input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" maxLength={6} required />}
+              </Field>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="submit" variant="secondary" loading={busy}>Turn off</Button>
+                <button type="button" className="text-sm text-primary hover:underline" onClick={() => { setUsePassword(!usePassword); setCode(""); }}>{usePassword ? "Use the app code instead" : "Phone not at hand? Use your password"}</button>
+              </div>
             </form>
           )}
         </>
