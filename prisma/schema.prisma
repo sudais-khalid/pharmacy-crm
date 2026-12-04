@@ -476,6 +476,8 @@ model SupplierProduct {
   lastBonusRule String? // e.g. "10+1"
   leadTimeDays  Int      @default(2)
   preferred     Boolean  @default(false)
+  autoOrder     Boolean  @default(false) // a draft order is made by itself when stock falls to the medicine's minimum
+  orderQty      Int? // how many to order then; null orders up to twice the minimum
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -1143,6 +1145,7 @@ model StockIntakeLine {
   taxAmount       Decimal?  @db.Decimal(12, 2)
   amount          Decimal?  @db.Decimal(12, 2)
   salePrice       Decimal?  @db.Decimal(12, 2)
+  minStock        Int? // posting sets the medicine's minimum stock to this
   matchMethod     String? // BARCODE, SUPPLIER_CODE, ALIAS, TRIGRAM, MANUAL
   confidence      Float? // 0..1, the lowest of the field confidences
   boxes           Json? // page number and box of the row on the photo

@@ -6,6 +6,7 @@ import { D } from "@/lib/money";
 import { createMedicine, type MedicineInput } from "@/modules/catalog";
 import type { ServiceContext } from "@/modules/identity";
 import { audit } from "@/modules/platform";
+import { placeAutoOrders } from "./reorder";
 
 /**
  * Supplier catalogs (roadmap 7.1 to 7.3; data model, section 4.1): which medicines a supplier sells, under
@@ -21,6 +22,10 @@ export type CatalogInput = {
   lastBonusRule?: string | null;
   leadTimeDays?: number;
   preferred?: boolean;
+  autoOrder?: boolean;
+  orderQty?: number | null;
+  /** The medicine's minimum stock: low stock alerts and automatic orders start at it. */
+  minStock?: number | null;
 };
 
 const catalogInclude = { medicine: { select: { id: true, name: true, genericName: true, unit: true, salePrice: true, minStock: true, active: true } } } satisfies Prisma.SupplierProductInclude;
@@ -46,8 +51,12 @@ export async function saveCatalogItem(ctx: ServiceContext, supplierId: string, i
     let medicineId = input.medicineId ?? null;
     if (!medicineId && input.newMedicine) medicineId = (await createMedicine({ ...ctx, tx }, input.newMedicine)).id;
     if (!medicineId) throw new AppError(400, "Choose a medicine or add a new one.");
-    const medicine = await tx.medicine.findUnique({ where: { id: medicineId }, select: { id: true, name: true } });
+    const medicine = await tx.medicine.findUnique({ where: { id: medicineId }, select: { id: true, name: true, minStock: true } });
     if (!medicine) throw new AppError(404, "Medicine not found.");
+    if (input.minStock != null && input.minStock !== medicine.minStock) {
+      await tx.medicine.update({ where: { id: medicineId }, data: { minStock: input.minStock } });
+      await audit(tx, ctx, { action: "medicine.update", entity: "Medicine", entityId: medicineId, before: { minStock: medicine.minStock }, after: { minStock: input.minStock } });
+    }
     const code = input.supplierCode?.trim() || null;
     if (code) {
       const clash = await tx.supplierProduct.findFirst({ where: { supplierId, supplierCode: code, medicineId: { not: medicineId } }, include: { medicine: { select: { name: true } } } });
@@ -59,6 +68,7 @@ export async function saveCatalogItem(ctx: ServiceContext, supplierId: string, i
       supplierCode: code, packSize: input.packSize?.trim() || null,
       lastPrice: input.lastPrice != null ? D(input.lastPrice).toDecimalPlaces(2) : null, lastBonusRule: input.lastBonusRule?.trim() || null,
       leadTimeDays: input.leadTimeDays ?? 2, preferred: input.preferred ?? false,
+      autoOrder: input.autoOrder ?? false, orderQty: input.orderQty ?? null,
     };
     const before = await tx.supplierProduct.findUnique({ where: { pharmacyId_supplierId_medicineId: { pharmacyId: ctx.pharmacyId, supplierId, medicineId } } });
     const item = await tx.supplierProduct.upsert({
@@ -68,7 +78,9 @@ export async function saveCatalogItem(ctx: ServiceContext, supplierId: string, i
       include: catalogInclude,
     });
     await audit(tx, ctx, { action: before ? "supplierCatalog.update" : "supplierCatalog.add", entity: "Supplier", entityId: supplierId, before: before ?? null, after: { medicine: medicine.name, ...data } });
-    return item;
+    // already at or below the minimum: the draft order is made now rather than at the next stock change
+    const autoOrders = data.autoOrder ? await placeAutoOrders(tx, { ...ctx, tx }, [medicineId]) : [];
+    return { ...item, autoOrders };
   });
 }
 

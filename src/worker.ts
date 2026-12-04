@@ -10,7 +10,7 @@ import { purgeRateLimitHits } from "@/lib/rate-limit";
 import { dispatchOutbox, type OutboxHandlers } from "@/modules/platform";
 import { claimNextIntake, cleanupDiscardedPhotos, processIntake } from "@/modules/stockentry";
 import { scanExpiry, scanStock } from "@/modules/inventory";
-import { scanOverdueOrders, scanReorder } from "@/modules/procurement";
+import { autoOrders, scanOverdueOrders, scanReorder } from "@/modules/procurement";
 import { rollup } from "@/modules/finance";
 import { checkSubscriptions } from "@/modules/tenancy";
 import { readBackupStatus, runServerBackup, serverBackupConfig } from "@/lib/backup";
@@ -49,7 +49,11 @@ async function forEachPharmacy(job: string, scan: (pharmacyId: string) => Promis
 const outboxPharmacy = async (id: bigint) => (await platformDb.outboxEvent.findUnique({ where: { id }, select: { pharmacyId: true } }))?.pharmacyId ?? null;
 const rescanStock = async (e: { id: bigint; payload: { medicineIds: string[] } }) => {
   const pharmacyId = await outboxPharmacy(e.id);
-  if (pharmacyId && e.payload.medicineIds.length) await scanStock(pharmacyId, undefined, e.payload.medicineIds);
+  if (pharmacyId && e.payload.medicineIds.length) {
+    await scanStock(pharmacyId, undefined, e.payload.medicineIds);
+    // medicines set to be ordered automatically go on a draft order to their supplier
+    await autoOrders(pharmacyId, e.payload.medicineIds);
+  }
 };
 /** A sale cancelled on a later day changes the figures of the day it was made. */
 const rollupSaleDay = async (e: { id: bigint; payload: { saleId: string } }) => {
@@ -86,6 +90,7 @@ const schedules: { name: string; cron: string; run: () => Promise<unknown> }[] =
   // stock intelligence (roadmap 6.2): expiry stages once a day, stock levels every half hour
   { name: "expiry.scan", cron: "0 6 * * *", run: () => forEachPharmacy("expiry.scan", (id) => scanExpiry(id)) },
   { name: "stock.scan", cron: "*/30 * * * *", run: () => forEachPharmacy("stock.scan", (id) => scanStock(id)) },
+  { name: "auto.orders", cron: "*/30 * * * *", run: () => forEachPharmacy("auto.orders", (id) => autoOrders(id)) },
   // orders (roadmap 7.5, 7.10): what needs reordering, and orders past their expected date
   { name: "reorder.scan", cron: "15 6 * * *", run: () => forEachPharmacy("reorder.scan", (id) => scanReorder(id)) },
   { name: "po.overdue", cron: "30 6 * * *", run: () => forEachPharmacy("po.overdue", (id) => scanOverdueOrders(id)) },
@@ -163,7 +168,7 @@ async function main() {
   log("worker started", { schedules: schedules.map((s) => s.name), tz });
   // a shop computer is often off at 6 am: catch up once at start (the scans are idempotent)
   void (async () => {
-    for (const name of ["subscription.check", "expiry.scan", "stock.scan"]) {
+    for (const name of ["subscription.check", "expiry.scan", "stock.scan", "auto.orders"]) {
       const s = schedules.find((x) => x.name === name)!;
       log("job done", { job: name, startup: true, result: await s.run().catch((e) => ({ error: String(e) })) });
     }

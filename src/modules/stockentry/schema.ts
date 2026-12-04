@@ -21,6 +21,7 @@ export const intakeLineSchema = z.object({
   taxAmount: optNum(z.number().min(0).max(10_000_000)),
   amount: optNum(z.number().min(0).max(100_000_000)),
   salePrice: optNum(z.number().min(0).max(10_000_000)),
+  minStock: optNum(z.number().int().min(0).max(1_000_000)),
   matchMethod: z.enum(["BARCODE", "SUPPLIER_CODE", "ALIAS", "TRIGRAM", "MANUAL"]).optional().nullable().transform((v) => v ?? null),
   confidence: optNum(z.number().min(0).max(1)),
   boxes: z.unknown().optional(),

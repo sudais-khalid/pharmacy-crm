@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { FileSpreadsheet, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { FileSpreadsheet, Pencil, Plus, RefreshCw, Star, Trash2 } from "lucide-react";
 import { Badge, Button, Checkbox, EmptyState, ErrorBox, Field, Input, Modal, SearchInput, Select, TableSkeleton, TableWrap, useToast } from "@/components/ui";
 import { useCan, useMoney } from "@/components/app-context";
 import { MedicinePicker, type PickedMedicine } from "@/components/medicine-picker";
@@ -9,11 +9,11 @@ import { ApiError, api, qs, useApi, useDebounce } from "@/lib/client";
 import { guessMapping, parseCsv, type Target } from "../../stock-entry/import-map";
 
 type Item = {
-  id: string; medicineId: string; supplierCode: string | null; packSize: string | null; lastPrice: string | null; lastBonusRule: string | null; leadTimeDays: number; preferred: boolean; updatedAt: string;
-  medicine: { id: string; name: string; genericName: string | null; unit: string; active: boolean };
+  id: string; medicineId: string; supplierCode: string | null; packSize: string | null; lastPrice: string | null; lastBonusRule: string | null; leadTimeDays: number; preferred: boolean; autoOrder: boolean; orderQty: number | null; updatedAt: string;
+  medicine: { id: string; name: string; genericName: string | null; unit: string; active: boolean; minStock: number };
 };
-type Form = { medicine: PickedMedicine | null; isNew: boolean; newName: string; newGeneric: string; newUnit: string; newSalePrice: string; supplierCode: string; packSize: string; lastPrice: string; lastBonusRule: string; leadTimeDays: string; preferred: boolean };
-const blank: Form = { medicine: null, isNew: false, newName: "", newGeneric: "", newUnit: "Pack", newSalePrice: "", supplierCode: "", packSize: "", lastPrice: "", lastBonusRule: "", leadTimeDays: "2", preferred: false };
+type Form = { medicine: PickedMedicine | null; isNew: boolean; newName: string; newGeneric: string; newUnit: string; newSalePrice: string; supplierCode: string; packSize: string; lastPrice: string; lastBonusRule: string; leadTimeDays: string; preferred: boolean; autoOrder: boolean; orderQty: string; minStock: string };
+const blank: Form = { medicine: null, isNew: false, newName: "", newGeneric: "", newUnit: "Pack", newSalePrice: "", supplierCode: "", packSize: "", lastPrice: "", lastBonusRule: "", leadTimeDays: "2", preferred: false, autoOrder: false, orderQty: "", minStock: "" };
 
 /** A supplier's medicine list (roadmap 7.1, 7.2): add an existing or brand-new medicine, codes, prices, bonus, lead time. */
 export function CatalogTab({ supplierId }: { supplierId: string }) {
@@ -29,7 +29,7 @@ export function CatalogTab({ supplierId }: { supplierId: string }) {
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
 
-  const edit = (i: Item) => setForm({ ...blank, medicine: { id: i.medicineId, name: i.medicine.name, purchasePrice: "", salePrice: "" }, supplierCode: i.supplierCode ?? "", packSize: i.packSize ?? "", lastPrice: i.lastPrice ?? "", lastBonusRule: i.lastBonusRule ?? "", leadTimeDays: String(i.leadTimeDays), preferred: i.preferred });
+  const edit = (i: Item) => setForm({ ...blank, medicine: { id: i.medicineId, name: i.medicine.name, purchasePrice: "", salePrice: "" }, supplierCode: i.supplierCode ?? "", packSize: i.packSize ?? "", lastPrice: i.lastPrice ?? "", lastBonusRule: i.lastBonusRule ?? "", leadTimeDays: String(i.leadTimeDays), preferred: i.preferred, autoOrder: i.autoOrder, orderQty: i.orderQty ? String(i.orderQty) : "", minStock: String(i.medicine.minStock) });
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -37,15 +37,17 @@ export function CatalogTab({ supplierId }: { supplierId: string }) {
     setBusy(true);
     setErrors({});
     try {
-      await api(`/api/suppliers/${supplierId}/catalog`, {
+      const r = await api<{ autoOrders: { number: string }[] }>(`/api/suppliers/${supplierId}/catalog`, {
         body: {
           medicineId: form.isNew ? null : form.medicine?.id ?? null,
           newMedicine: form.isNew ? { name: form.newName, genericName: form.newGeneric || null, unit: form.newUnit || "Pack", salePrice: Number(form.newSalePrice) || 0, purchasePrice: Number(form.lastPrice) || 0 } : null,
           supplierCode: form.supplierCode, packSize: form.packSize, lastPrice: form.lastPrice === "" ? null : Number(form.lastPrice),
           lastBonusRule: form.lastBonusRule, leadTimeDays: Number(form.leadTimeDays) || 0, preferred: form.preferred,
+          autoOrder: form.autoOrder, orderQty: form.orderQty.trim() === "" ? null : Number(form.orderQty), minStock: form.minStock.trim() === "" ? null : Number(form.minStock),
         },
       });
       toast.success(form.isNew ? `${form.newName} added to the medicines and to this catalog` : "Catalog saved");
+      for (const o of r.autoOrders ?? []) toast.info(`Stock is already at the minimum: draft order ${o.number} was made. Check it in Supply orders.`);
       setForm(null);
       reload();
     } catch (err) {
@@ -77,7 +79,7 @@ export function CatalogTab({ supplierId }: { supplierId: string }) {
         <EmptyState title="No medicines in this catalog yet" hint="Add them here, import the supplier's price list, or they join as bills from this supplier are posted." />
       ) : (
         <TableWrap>
-          <thead><tr className="border-b border-border"><th className="th">Medicine</th><th className="th">Supplier code</th><th className="th">Pack</th>{seesCost && <th className="th text-right">Last price</th>}<th className="th">Bonus</th><th className="th text-right">Lead time</th>{canManage && <th className="th text-right">Actions</th>}</tr></thead>
+          <thead><tr className="border-b border-border"><th className="th">Medicine</th><th className="th">Supplier code</th><th className="th">Pack</th>{seesCost && <th className="th text-right">Last price</th>}<th className="th">Bonus</th><th className="th text-right">Lead time</th><th className="th">Order automatically</th>{canManage && <th className="th text-right">Actions</th>}</tr></thead>
           <tbody>{data.map((i) => (
             <tr key={i.id} className="border-b border-border/60">
               <td className="td"><Link href={`/medicines/${i.medicineId}`} className="font-medium hover:text-primary hover:underline">{i.medicine.name}</Link> {i.preferred && <Badge tone="green" icon={<Star className="h-3 w-3" aria-hidden />}>Preferred</Badge>} {!i.medicine.active && <Badge>Archived</Badge>}
@@ -87,6 +89,7 @@ export function CatalogTab({ supplierId }: { supplierId: string }) {
               {seesCost && <td className="td text-right">{i.lastPrice !== null ? money(i.lastPrice) : ""}</td>}
               <td className="td">{i.lastBonusRule ?? ""}</td>
               <td className="td text-right">{i.leadTimeDays} day{i.leadTimeDays === 1 ? "" : "s"}</td>
+              <td className="td">{i.autoOrder ? <Badge tone="blue" icon={<RefreshCw className="h-3 w-3" aria-hidden />}>{i.orderQty ? `${i.orderQty}` : "Up to twice the min."} at {i.medicine.minStock} or less</Badge> : <span className="text-xs text-fg-muted">No</span>}</td>
               {canManage && <td className="td"><div className="flex justify-end gap-1">
                 <Button size="sm" variant="ghost" aria-label={`Edit ${i.medicine.name}`} onClick={() => edit(i)}><Pencil className="h-4 w-4" /></Button>
                 <Button size="sm" variant="ghost" aria-label={`Remove ${i.medicine.name}`} onClick={() => remove(i)}><Trash2 className="h-4 w-4 text-danger" /></Button>
@@ -121,6 +124,13 @@ export function CatalogTab({ supplierId }: { supplierId: string }) {
             <Field label="Bonus" hint="e.g. 10+1" error={errors.lastBonusRule}><Input value={form.lastBonusRule} onChange={(e) => setForm({ ...form, lastBonusRule: e.target.value })} maxLength={20} /></Field>
             <Field label="Lead time (days)"><Input type="number" min="0" max="365" value={form.leadTimeDays} onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })} /></Field>
             <div className="pt-6"><Checkbox label="Preferred supplier for this medicine" checked={form.preferred} onChange={(e) => setForm({ ...form, preferred: e.target.checked })} /></div>
+            <fieldset className="grid gap-4 rounded-lg border border-border p-3 sm:col-span-2 sm:grid-cols-3">
+              <legend className="px-1 text-sm font-medium">Automatic order</legend>
+              <div className="sm:col-span-3"><Checkbox label="Order this medicine from this supplier automatically when stock falls to the minimum" checked={form.autoOrder} onChange={(e) => setForm({ ...form, autoOrder: e.target.checked })} /></div>
+              <Field label="Minimum stock" hint="At or below this, a draft order is made" error={errors.minStock}><Input type="number" min="0" step="1" value={form.minStock} placeholder="Keep as it is" onChange={(e) => setForm({ ...form, minStock: e.target.value })} /></Field>
+              <Field label="Quantity to order" hint="Blank: up to twice the minimum" error={errors.orderQty}><Input type="number" min="1" step="1" value={form.orderQty} disabled={!form.autoOrder} onChange={(e) => setForm({ ...form, orderQty: e.target.value })} /></Field>
+              <p className="text-xs text-fg-muted sm:pt-6">The draft waits in Supply orders for you to check, change, approve, send and print. Nothing is sent by itself.</p>
+            </fieldset>
           </form>
         )}
       </Modal>

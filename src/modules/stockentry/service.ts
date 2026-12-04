@@ -23,7 +23,7 @@ export const intakeInclude = {
   supplier: { select: { id: true, name: true } },
   order: { select: { id: true, number: true, status: true, items: { select: { medicineId: true, orderedQty: true, receivedQty: true } } } },
   pages: { orderBy: { pageNo: "asc" as const }, select: { pageNo: true, fileId: true } },
-  lines: { orderBy: { lineNo: "asc" as const }, include: { medicine: { select: { id: true, name: true, unit: true, salePrice: true, purchasePrice: true } } } },
+  lines: { orderBy: { lineNo: "asc" as const }, include: { medicine: { select: { id: true, name: true, unit: true, salePrice: true, purchasePrice: true, minStock: true } } } },
   purchase: { select: { id: true, number: true } },
 } satisfies Prisma.StockIntakeInclude;
 
@@ -84,7 +84,7 @@ export async function saveDraft(ctx: ServiceContext, id: string, input: IntakeDr
         data: input.lines.map((l, i) => ({
           intakeId: id, lineNo: i + 1, rawText: l.rawText, name: l.name, medicineId: l.medicineId, batchNumber: l.batchNumber,
           expiryDate: l.expiryDate ? dateOnly(l.expiryDate) : null, quantity: l.quantity, bonusQty: l.bonusQty, rate: l.rate, discountPercent: l.discountPercent,
-          taxAmount: l.taxAmount, amount: l.amount, salePrice: l.salePrice, matchMethod: l.matchMethod, confidence: l.confidence,
+          taxAmount: l.taxAmount, amount: l.amount, salePrice: l.salePrice, minStock: l.minStock, matchMethod: l.matchMethod, confidence: l.confidence,
           boxes: (l.boxes ?? undefined) as Prisma.InputJsonValue | undefined, ignored: l.ignored,
         })),
       });
@@ -202,6 +202,12 @@ export async function postIntake(ctx: ServiceContext, id: string) {
       reference = purchase.number;
     } else {
       for (const l of lines) await openingStock(tx, ctx.actor.id, intake.number, l);
+    }
+    // the minimum stock typed on the lines: low stock alerts and automatic orders start at it
+    for (const l of lines) {
+      if (l.minStock === null || !l.medicine || l.minStock === l.medicine.minStock) continue;
+      await tx.medicine.update({ where: { id: l.medicine.id }, data: { minStock: l.minStock } });
+      await audit(tx, ctx, { action: "medicine.update", entity: "Medicine", entityId: l.medicine.id, before: { minStock: l.medicine.minStock }, after: { minStock: l.minStock, from: intake.number } });
     }
     for (const l of lines) if (l.medicineId && (l.name || l.rawText) && l.matchMethod !== "BARCODE") await learnAlias(tx, ctx.pharmacyId, l.name ?? l.rawText!, intake.supplierId, l.medicineId);
     // the codes the supplier printed join its catalog, so the next bill matches by code

@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Ban, MessageCircle, PackageCheck, Printer, Send } from "lucide-react";
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Modal, PageHeader, Spinner, TableWrap, Textarea, useToast } from "@/components/ui";
 import { useCan, useMoney } from "@/components/app-context";
-import { api, formatDate, formatDateTime, useApi } from "@/lib/client";
+import { api, formatDate, formatDateTime, printInPlace, useApi } from "@/lib/client";
 import { ORDER_STATUS } from "../order-status";
 import { OrderEditor, type EditorValue } from "../order-editor";
 
@@ -88,7 +88,7 @@ export default function OrderPage() {
       <Link href="/orders" className="mb-2 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:underline"><ArrowLeft className="h-4 w-4" /> Supply orders</Link>
       <PageHeader title={o.number} subtitle={`${o.supplier.name}${o.expectedDate ? `, needed by ${formatDate(o.expectedDate)}` : ""}`}
         actions={<div className="flex flex-wrap gap-2">
-          <Link href={`/invoice/orders/${o.id}?print=1`} target="_blank" className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-sm hover:bg-muted"><Printer className="h-4 w-4" aria-hidden /> Print</Link>
+          <Button variant="secondary" onClick={() => printInPlace(`/invoice/orders/${o.id}`)}><Printer className="h-4 w-4" aria-hidden /> Print</Button>
           <a href={`https://wa.me/${phone ?? ""}?text=${encodeURIComponent(o.shareText)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-sm hover:bg-muted"><MessageCircle className="h-4 w-4" aria-hidden /> WhatsApp</a>
           {o.status === "DRAFT" && canEdit && <Button variant="secondary" onClick={() => setEditing({ supplierId: o.supplier.id, expectedDate: o.expectedDate?.slice(0, 10) ?? "", note: o.note ?? "", lines: o.items.map((i) => ({ key: i.id, medicine: { id: i.medicineId, name: i.medicine.name, purchasePrice: "", salePrice: "" }, qty: String(i.orderedQty), price: i.expectedPrice ?? "" })) })}>Edit</Button>}
           {o.status === "DRAFT" && canApprove && <Button onClick={() => act("send")} loading={busy === "send"}><Send className="h-4 w-4" aria-hidden /> Approve and send</Button>}
@@ -98,7 +98,7 @@ export default function OrderPage() {
 
       <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
         <Badge tone={ORDER_STATUS[o.status]?.tone ?? "slate"}>{ORDER_STATUS[o.status]?.label ?? o.status}</Badge>
-        <span className="text-fg-muted">Made {formatDateTime(o.createdAt)} by {o.createdBy.name}{o.source === "SUGGESTED" ? " from reorder suggestions" : ""}</span>
+        <span className="text-fg-muted">{o.source === "AUTO" ? <>Made automatically {formatDateTime(o.createdAt)}, because stock fell to the minimum</> : <>Made {formatDateTime(o.createdAt)} by {o.createdBy.name}{o.source === "SUGGESTED" ? " from reorder suggestions" : ""}</>}</span>
         {o.sentAt && <span className="text-fg-muted">Sent {formatDateTime(o.sentAt)}{o.approvedBy ? ` by ${o.approvedBy.name}` : ""}</span>}
         {o.closeReason && <span className="text-fg-muted">{o.status === "CANCELLED" ? "Cancelled" : "Closed"}: {o.closeReason}</span>}
       </div>

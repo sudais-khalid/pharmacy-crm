@@ -7,6 +7,7 @@ import { LayoutDashboard, LogOut, Moon, Pill, Sun, Wallet } from "lucide-react";
 import { AppContext, type AppCtx } from "./app-context";
 import { ShortcutHelpButton, ShortcutProvider } from "./shortcuts";
 import { NotificationBell } from "./notification-bell";
+import { LowStockLink } from "./low-stock-link";
 import { CommandPalette } from "./command-palette";
 import { cn } from "./ui";
 import { api } from "@/lib/client";
@@ -77,6 +78,7 @@ export function PosShell({ ctx, children }: { ctx: AppCtx; children: React.React
                 )}
               </nav>
               <div className="ml-auto flex items-center gap-1 lg:ml-2">
+                <LowStockLink />
                 {!ctx.support && <NotificationBell className="rounded-lg p-2 text-fg-muted hover:bg-muted" />}
                 <ShortcutHelpButton className="hidden rounded-lg p-2 text-fg-muted hover:bg-muted sm:block" />
                 <button onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label="Toggle dark mode" className="rounded-lg p-2 text-fg-muted hover:bg-muted">

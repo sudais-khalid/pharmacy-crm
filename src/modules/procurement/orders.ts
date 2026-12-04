@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors";
 import { addDays, dateOnly, todayStr } from "@/lib/dates";
 import { D, ZERO } from "@/lib/money";
 import type { ServiceContext } from "@/modules/identity";
-import { audit, nextNumber, raiseOnce, resolveStale } from "@/modules/platform";
+import { audit, nextNumber, raiseOnce, resolveNotifications, resolveStale } from "@/modules/platform";
 
 /**
  * Purchase orders (roadmap 7.4 to 7.10; data model, section 4.2). An order never moves stock or money:
@@ -17,7 +17,7 @@ import { audit, nextNumber, raiseOnce, resolveStale } from "@/modules/platform";
  * (bonus units do not count against it) and moves the status on.
  */
 export type OrderItemInput = { medicineId: string; orderedQty: number; expectedPrice?: number | null };
-export type OrderInput = { supplierId: string; items: OrderItemInput[]; expectedDate?: string | null; note?: string | null; source?: "MANUAL" | "SUGGESTED" };
+export type OrderInput = { supplierId: string; items: OrderItemInput[]; expectedDate?: string | null; note?: string | null; source?: "MANUAL" | "SUGGESTED" | "AUTO" };
 
 export const orderInclude = {
   supplier: { select: { id: true, name: true, phone: true, contactPerson: true } },
@@ -104,6 +104,7 @@ export async function sendOrder(ctx: ServiceContext, id: string) {
     if (order.status !== "DRAFT") throw new AppError(409, "This order has already been sent.");
     const updated = await tx.purchaseOrder.update({ where: { id }, data: { status: "SENT", sentAt: new Date(), approvedById: ctx.actor.id } });
     await audit(tx, ctx, { action: "po.send", entity: "PurchaseOrder", entityId: id, before: { status: "DRAFT" }, after: { status: "SENT" } });
+    await resolveNotifications(tx, ctx.pharmacyId, [`auto-order:${id}`]);
     return updated;
   });
 }
@@ -117,6 +118,7 @@ export async function endOrder(ctx: ServiceContext, id: string, reason: string) 
     const status = received ? "CLOSED" : "CANCELLED";
     const updated = await tx.purchaseOrder.update({ where: { id }, data: { status, closedAt: new Date(), closeReason: reason } });
     await audit(tx, ctx, { action: received ? "po.close" : "po.cancel", entity: "PurchaseOrder", entityId: id, before: { status: order.status }, after: { status, reason } });
+    await resolveNotifications(tx, ctx.pharmacyId, [`auto-order:${id}`]);
     return updated;
   });
 }

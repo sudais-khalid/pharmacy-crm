@@ -23,7 +23,7 @@ type Intake = {
 };
 type Header = { supplierId: string; supplierInvoice: string; billDate: string; billTotal: string; billDiscount: string; paid: string; paymentMethod: string; note: string };
 
-const COL_LABEL: Record<Column, string> = { medicine: "Medicine (F2)", batchNumber: "Batch", expiry: "Exp (MM/YY)", quantity: "Qty", bonusQty: "Bonus", rate: "Rate", discountPercent: "Disc%", taxAmount: "Tax", salePrice: "Sale price" };
+const COL_LABEL: Record<Column, string> = { medicine: "Medicine (F2)", batchNumber: "Batch", expiry: "Exp (MM/YY)", quantity: "Qty", bonusQty: "Bonus", rate: "Rate", discountPercent: "Disc%", taxAmount: "Tax", salePrice: "Sale price", minStock: "Min stock" };
 const COL_FIELD: Partial<Record<Column, string>> = { medicine: "medicineId", expiry: "expiryDate" };
 const MATCH_LABEL: Record<string, string> = { BARCODE: "barcode", SUPPLIER_CODE: "catalog", ALIAS: "learned", TRIGRAM: "similar name", MANUAL: "chosen" };
 const LOW_CONFIDENCE = 0.8;
@@ -272,7 +272,7 @@ export default function StockEntryEditor() {
                           {col === "medicine" ? (
                             <div>
                               <MedicineCell data-row={row} data-col={col} label={`Medicine, ${where}`} value={l.medicine as CellMedicine | null} printed={l.name} invalid={!!err("medicineId")} disabled={readOnly}
-                                onPick={(m) => setLine(row, { medicine: m, matchMethod: "MANUAL", salePrice: l.salePrice || (m.salePrice ? String(Number(m.salePrice)) : ""), rate: l.rate || (bill && m.purchasePrice ? String(Number(m.purchasePrice)) : "") })}
+                                onPick={(m) => setLine(row, { medicine: m, matchMethod: "MANUAL", salePrice: l.salePrice || (m.salePrice ? String(Number(m.salePrice)) : ""), rate: l.rate || (bill && m.purchasePrice ? String(Number(m.purchasePrice)) : ""), minStock: l.minStock || (m.minStock != null ? String(m.minStock) : "") })}
                                 onCreate={(name) => setCreating({ row, name })} onGridKey={(e) => onGridKey(e, row, col)} />
                               {l.matchMethod && l.medicine && <span className="text-[10px] text-fg-muted">{MATCH_LABEL[l.matchMethod] ?? l.matchMethod}{l.name && l.matchMethod !== "MANUAL" ? `: ${l.name}` : ""}</span>}
                             </div>

@@ -50,6 +50,10 @@ export const catalogItemSchema = z.object({
   lastBonusRule: z.string().trim().max(20).regex(/^(\d+\s*\+\s*\d+)?$/, "Write a bonus like 10+1").optional().nullable().transform((v) => v || null),
   leadTimeDays: z.coerce.number().int().min(0).max(365).default(2),
   preferred: z.boolean().default(false),
+  // order automatically when stock falls to the medicine's minimum (minStock, saved on the medicine)
+  autoOrder: z.boolean().default(false),
+  orderQty: z.coerce.number().int().min(1, "Order at least 1").max(100_000).optional().nullable(),
+  minStock: z.coerce.number().int().min(0, "Must be 0 or more").max(1_000_000).optional().nullable(),
 }).refine((v) => v.medicineId || v.newMedicine, { message: "Choose a medicine or add a new one", path: ["medicineId"] });
 
 export const catalogImportSchema = z.object({

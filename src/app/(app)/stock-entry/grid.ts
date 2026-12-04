@@ -2,7 +2,7 @@
 
 export type GridLine = {
   key: string;
-  medicine: { id: string; name: string; salePrice?: string; purchasePrice?: string } | null;
+  medicine: { id: string; name: string; salePrice?: string; purchasePrice?: string; minStock?: number } | null;
   name: string;
   rawText: string | null;
   batchNumber: string;
@@ -14,6 +14,7 @@ export type GridLine = {
   taxAmount: string;
   amount: string; // from the bill (OCR); empty for typed lines
   salePrice: string;
+  minStock: string; // the medicine's minimum stock; posting saves it on the medicine
   matchMethod: string | null;
   confidence: number | null;
   boxes: unknown;
@@ -25,7 +26,7 @@ export const newKey = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`
 
 export const blankLine = (): GridLine => ({
   key: newKey(), medicine: null, name: "", rawText: null, batchNumber: "", expiry: "", quantity: "", bonusQty: "", rate: "",
-  discountPercent: "", taxAmount: "", amount: "", salePrice: "", matchMethod: null, confidence: null, boxes: null, ignored: false,
+  discountPercent: "", taxAmount: "", amount: "", salePrice: "", minStock: "", matchMethod: null, confidence: null, boxes: null, ignored: false,
 });
 
 /** "04/28", "4/2028", "04-28" -> "2028-04-30" (stock expires at the end of the month). Null when not a date. */
@@ -71,7 +72,7 @@ export function toApiLine(l: GridLine) {
   return {
     rawText: l.rawText, name: l.name || null, medicineId: l.medicine?.id ?? null, batchNumber: l.batchNumber || null,
     expiryDate: expiryToIso(l.expiry), quantity: int(l.quantity), bonusQty: int(l.bonusQty), rate: n(l.rate), discountPercent: n(l.discountPercent),
-    taxAmount: n(l.taxAmount), amount: n(l.amount), salePrice: n(l.salePrice), matchMethod: l.matchMethod, confidence: l.confidence,
+    taxAmount: n(l.taxAmount), amount: n(l.amount), salePrice: n(l.salePrice), minStock: int(l.minStock), matchMethod: l.matchMethod, confidence: l.confidence,
     boxes: l.boxes ?? undefined, ignored: l.ignored,
   };
 }
@@ -79,21 +80,21 @@ export function toApiLine(l: GridLine) {
 type ApiLine = {
   lineNo: number; rawText: string | null; name: string | null; medicineId: string | null; batchNumber: string | null; expiryDate: string | null;
   quantity: number | null; bonusQty: number | null; rate: string | null; discountPercent: string | null; taxAmount: string | null; amount: string | null;
-  salePrice: string | null; matchMethod: string | null; confidence: number | null; boxes: unknown; ignored: boolean;
-  medicine: { id: string; name: string; salePrice: string; purchasePrice?: string } | null;
+  salePrice: string | null; minStock?: number | null; matchMethod: string | null; confidence: number | null; boxes: unknown; ignored: boolean;
+  medicine: { id: string; name: string; salePrice: string; purchasePrice?: string; minStock?: number } | null;
 };
 
 export function fromApiLine(l: ApiLine): GridLine {
   const s = (v: string | number | null) => (v === null || v === undefined ? "" : String(Number(v)));
   return {
-    key: newKey(), medicine: l.medicine ? { id: l.medicine.id, name: l.medicine.name, salePrice: l.medicine.salePrice, purchasePrice: l.medicine.purchasePrice } : null,
+    key: newKey(), medicine: l.medicine ? { id: l.medicine.id, name: l.medicine.name, salePrice: l.medicine.salePrice, purchasePrice: l.medicine.purchasePrice, minStock: l.medicine.minStock } : null,
     name: l.name ?? "", rawText: l.rawText, batchNumber: l.batchNumber ?? "", expiry: isoToExpiry(l.expiryDate ? l.expiryDate.slice(0, 10) : null),
     quantity: s(l.quantity), bonusQty: l.bonusQty ? String(l.bonusQty) : "", rate: s(l.rate), discountPercent: l.discountPercent && Number(l.discountPercent) ? s(l.discountPercent) : "",
-    taxAmount: l.taxAmount && Number(l.taxAmount) ? s(l.taxAmount) : "", amount: s(l.amount), salePrice: s(l.salePrice), matchMethod: l.matchMethod,
+    taxAmount: l.taxAmount && Number(l.taxAmount) ? s(l.taxAmount) : "", amount: s(l.amount), salePrice: s(l.salePrice), minStock: l.minStock != null ? String(l.minStock) : l.medicine?.minStock != null ? String(l.medicine.minStock) : "", matchMethod: l.matchMethod,
     confidence: l.confidence, boxes: l.boxes, ignored: l.ignored,
   };
 }
 
 /** Grid columns in keyboard order. */
-export const COLUMNS = ["medicine", "batchNumber", "expiry", "quantity", "bonusQty", "rate", "discountPercent", "taxAmount", "salePrice"] as const;
+export const COLUMNS = ["medicine", "batchNumber", "expiry", "quantity", "bonusQty", "rate", "discountPercent", "taxAmount", "salePrice", "minStock"] as const;
 export type Column = (typeof COLUMNS)[number];

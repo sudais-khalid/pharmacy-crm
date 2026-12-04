@@ -41,7 +41,7 @@ function OrderList({ status }: { status: "open" | "all" }) {
               const late = o.expectedDate && ["SENT", "PARTIALLY_RECEIVED"].includes(o.status) && o.expectedDate.slice(0, 10) < new Date().toISOString().slice(0, 10);
               return (
                 <tr key={o.id} className="border-b border-border/60">
-                  <td className="td font-medium"><Link className="text-primary hover:underline" href={`/orders/${o.id}`}>{o.number}</Link></td>
+                  <td className="td font-medium"><Link className="text-primary hover:underline" href={`/orders/${o.id}`}>{o.number}</Link>{o.source === "AUTO" && o.status === "DRAFT" && <> <Badge tone="blue">Made automatically, check it</Badge></>}</td>
                   <td className="td">{o.supplier.name}</td>
                   <td className="td whitespace-nowrap">{formatDateTime(o.createdAt)}</td>
                   <td className="td whitespace-nowrap">{o.expectedDate ? formatDate(o.expectedDate) : ""} {late && <Badge tone="red">Overdue</Badge>}</td>

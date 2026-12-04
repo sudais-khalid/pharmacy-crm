@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { runInTx, tenantTransaction } from "@/lib/db";
 import { addDays, dateOnly, todayStr } from "@/lib/dates";
-import type { ServiceContext } from "@/modules/identity";
+import { SYSTEM_ROLES, type ServiceContext } from "@/modules/identity";
+import type { Tx } from "@/lib/prisma";
 import { raiseOnce, resolveNotifications } from "@/modules/platform";
-import { createOrder } from "./orders";
+import { createOrder, updateOrder } from "./orders";
 
 /**
  * Reorder suggestions (roadmap 7.5). For each medicine that has been stocked:
@@ -104,5 +105,72 @@ export async function scanReorder(pharmacyId: string, today = todayStr()) {
       link: "/orders?tab=reorder",
     });
     return { raised: ok ? 1 : 0, resolved: 0, count: list.length };
+  });
+}
+
+type AutoRow = { medicineId: string; name: string; minStock: number; supplierId: string; supplierName: string; orderQty: number | null; stock: bigint; onOrder: bigint };
+export const AUTO_ORDER_NOTE = "Made automatically: stock fell to the minimum. Check the quantities, then approve and send.";
+
+/**
+ * Automatic supply orders. A medicine whose catalog entry has "order automatically" goes on a draft order
+ * to that supplier as soon as its sellable stock plus what is already on order is at or below its minimum
+ * stock: the catalog's order quantity, or enough to reach twice the minimum. Lines join the supplier's
+ * open automatic draft when there is one. Nothing is sent: a pharmacist reviews the draft, changes it if
+ * needed, then approves, sends and prints it. Medicines already on an open order are not ordered again.
+ */
+export async function placeAutoOrders(tx: Tx, ctx: ServiceContext, medicineIds?: string[], today = todayStr()) {
+  // one run at a time per pharmacy, so two sales at once cannot make two drafts for one supplier
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`auto-order:${ctx.pharmacyId}`}))`;
+  const only = medicineIds?.length ? Prisma.sql`AND sp."medicineId" IN (${Prisma.join(medicineIds)})` : Prisma.empty;
+  const rows = await tx.$queryRaw<AutoRow[]>`
+    SELECT DISTINCT ON (sp."medicineId") sp."medicineId", m.name, m."minStock", sp."supplierId", s.name AS "supplierName", sp."orderQty",
+      COALESCE((SELECT SUM(b.quantity) FROM "Batch" b WHERE b."medicineId" = m.id AND b."expiryDate" >= ${dateOnly(today)}::date AND b."setAsideAt" IS NULL), 0) AS stock,
+      COALESCE((SELECT SUM(GREATEST(i."orderedQty" - i."receivedQty", 0)) FROM "PurchaseOrderItem" i JOIN "PurchaseOrder" o ON o.id = i."orderId"
+        WHERE i."medicineId" = m.id AND o.status IN ('DRAFT', 'SENT', 'PARTIALLY_RECEIVED')), 0) AS "onOrder"
+    FROM "SupplierProduct" sp JOIN "Medicine" m ON m.id = sp."medicineId" JOIN "Supplier" s ON s.id = sp."supplierId"
+    WHERE sp."autoOrder" AND m.active AND s.active AND m."minStock" > 0 ${only}
+    ORDER BY sp."medicineId", sp.preferred DESC, s.name`;
+  const bySupplier = new Map<string, { name: string; items: { medicineId: string; orderedQty: number; medicine: string }[] }>();
+  for (const r of rows) {
+    const have = Number(r.stock) + Number(r.onOrder);
+    if (have > r.minStock) continue;
+    const orderedQty = r.orderQty ?? Math.max(1, r.minStock * 2 - have);
+    const entry = bySupplier.get(r.supplierId) ?? { name: r.supplierName, items: [] };
+    entry.items.push({ medicineId: r.medicineId, orderedQty, medicine: r.name });
+    bySupplier.set(r.supplierId, entry);
+  }
+  const svc = { ...ctx, tx };
+  const placed: { id: string; number: string; supplier: string; lines: number }[] = [];
+  for (const [supplierId, { name, items }] of bySupplier) {
+    const draft = await tx.purchaseOrder.findFirst({ where: { supplierId, status: "DRAFT", source: "AUTO" }, include: { items: true }, orderBy: { createdAt: "desc" } });
+    const order = draft
+      ? await updateOrder(svc, draft.id, {
+        items: [...draft.items.map((i) => ({ medicineId: i.medicineId, orderedQty: i.orderedQty, expectedPrice: i.expectedPrice !== null ? Number(i.expectedPrice) : null })), ...items],
+        note: draft.note, expectedDate: null,
+      })
+      : await createOrder(svc, { supplierId, items, source: "AUTO", note: AUTO_ORDER_NOTE });
+    await raiseOnce(tx, ctx.pharmacyId, {
+      type: "AUTO_ORDER", dedupeKey: `auto-order:${order.id}`, audiencePermission: "purchases.create", severity: "INFO",
+      title: `Draft order ${order.number} for ${name} is ready to check`,
+      body: `Low stock: ${items.slice(0, 3).map((i) => i.medicine).join(", ")}${items.length > 3 ? " and more" : ""}. Review it, then approve, send and print.`,
+      link: `/orders/${order.id}`,
+    });
+    placed.push({ id: order.id, number: order.number, supplier: name, lines: items.length });
+  }
+  return placed;
+}
+
+/**
+ * The worker's entry: after sales and stock changes, and every half hour. The drafts are made in the name
+ * of the pharmacy's first Pharmacy Admin (orders need a person); the order says it was made automatically.
+ */
+export async function autoOrders(pharmacyId: string, medicineIds?: string[]) {
+  return tenantTransaction(pharmacyId, async (tx) => {
+    const any = await tx.supplierProduct.findFirst({ where: { autoOrder: true }, select: { id: true } });
+    if (!any) return { raised: 0, resolved: 0 };
+    const owner = await tx.user.findFirst({ where: { active: true, isSystem: false, roleId: SYSTEM_ROLES.PHARMACY_ADMIN.id }, orderBy: { createdAt: "asc" }, select: { id: true } });
+    if (!owner) return { raised: 0, resolved: 0 };
+    const placed = await placeAutoOrders(tx, { pharmacyId, tx, actor: { id: owner.id, permissions: SYSTEM_ROLES.PHARMACY_ADMIN.permissions } }, medicineIds);
+    return { raised: placed.length, resolved: 0 };
   });
 }

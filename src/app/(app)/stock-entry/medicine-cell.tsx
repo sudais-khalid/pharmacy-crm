@@ -4,8 +4,8 @@ import { Plus } from "lucide-react";
 import { qs, useApi, useDebounce } from "@/lib/client";
 import { cn } from "@/components/ui";
 
-export type CellMedicine = { id: string; name: string; salePrice?: string; purchasePrice?: string };
-type Item = { id: string; name: string; genericName: string | null; barcode: string | null; salePrice: string; purchasePrice?: string };
+export type CellMedicine = { id: string; name: string; salePrice?: string; purchasePrice?: string; minStock?: number };
+type Item = { id: string; name: string; genericName: string | null; barcode: string | null; salePrice: string; purchasePrice?: string; minStock?: number };
 
 /**
  * The medicine cell of the stock entry grid: type to search (name, generic, barcode), arrows and Enter to
@@ -26,7 +26,7 @@ export const MedicineCell = forwardRef<HTMLInputElement, {
   useEffect(() => setActive(0), [dq]);
 
   const choose = (m: Item) => {
-    onPick({ id: m.id, name: m.name, salePrice: m.salePrice, purchasePrice: m.purchasePrice });
+    onPick({ id: m.id, name: m.name, salePrice: m.salePrice, purchasePrice: m.purchasePrice, minStock: m.minStock });
     setOpen(false);
     setQ("");
   };
