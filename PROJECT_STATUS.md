@@ -3,6 +3,10 @@
 ## Current phase
 All roadmap phases (0 to 9) are complete, and version 2.1 adds the first pharmacy's requests (below). Tags `phase-3`, `phase-4` and `phase-5` mark those phases, `v1.6.0` is the release with Phases 3 to 6 and `v2.0.0` the go-live release with Phases 7 to 9. What comes next is the backlog after go-live in `docs/plan/05-roadmap.md`, section 5, and the real-pharmacy pilot.
 
+## Version 2.1.1 (security update)
+- Next.js 15.5.29 (critical advisory GHSA-2464-fhr4-w9xw and four others in 15.5.28 and older) and Zod 4.6.7 (GHSA-mrhx-c7xc-m3w5, memory exhaustion on large arrays; Zod 3 is affected too and has no fix). The code needed no changes for Zod 4; `npm audit --omit=dev` is clean again
+- Checked: 227 integration tests, 406 smoke and HTTP isolation checks, 9 browser journeys with the accessibility check
+
 ## Version 2.1 (requests from the first pharmacy)
 - Upgrade in place: one additive migration (`20261204100000_auto_orders_min_stock`: two columns on SupplierProduct, one on StockIntakeLine, all with defaults or empty). Installing 2.1 over 2.0.x backs up, applies it and keeps every existing row; rehearsed on a 2.0.4 database with the demo data, every row of every existing column compared before and after
 - Counter: per line rate, discount % and net rate (new permission `sales.netRate`, in all three templates); the receipt shows only the price charged. With `cost.view` each line shows its cost and profit and the sale its profit, on screen only. Search results name the supplier (of the batch sold next, else the latest purchase, else the preferred supplier)
