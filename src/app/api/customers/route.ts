@@ -6,7 +6,8 @@ export const GET = route("customers.view", async ({ req, db }) => {
   const { page, pageSize, skip, take, sp } = pageParams(req);
   const q = sp.get("q")?.trim();
   const where: Prisma.CustomerWhereInput = {};
-  if (sp.get("active") === "1") where.active = true;
+  if (sp.get("active") === "1" || sp.get("status") === "active") where.active = true;
+  if (sp.get("status") === "inactive") where.active = false;
   if (q) where.OR = [{ name: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }, { email: { contains: q, mode: "insensitive" } }];
   const [total, rows] = await Promise.all([
     db.customer.count({ where }),

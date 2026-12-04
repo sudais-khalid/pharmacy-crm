@@ -1,11 +1,12 @@
 "use client";
 import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeft, Pencil, Printer, Route } from "lucide-react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Pencil, Printer, Route, Trash2 } from "lucide-react";
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Modal, PageHeader, Spinner, Tabs, TableWrap } from "@/components/ui";
 import { useCan, useMoney } from "@/components/app-context";
 import { HistoryList } from "@/components/history";
+import { DeleteMedicineDialog } from "@/components/delete-medicine";
 import { MedicineSales } from "@/components/medicine-sales";
 import { formatDate, formatDateTime, qs, useApi } from "@/lib/client";
 
@@ -22,6 +23,9 @@ function MedicineInner() {
   const sp = useSearchParams();
   const money = useMoney();
   const canManage = useCan("medicines.manage");
+  const canDelete = useCan("medicines.delete");
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const seesCost = useCan("cost.view");
   const seesSales = useCan("sales.view");
   const seesPurchases = useCan("purchases.view");
@@ -46,7 +50,9 @@ function MedicineInner() {
     <>
       <Link href="/medicines" className="mb-2 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:underline"><ArrowLeft className="h-4 w-4" /> Medicines</Link>
       <PageHeader title={data.name} subtitle={[data.genericName, data.category?.name, data.unit].filter(Boolean).join(", ")}
-        actions={canManage && <Link href={`/medicines?edit=${data.id}`} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-sm hover:bg-muted"><Pencil className="h-4 w-4" aria-hidden /> Edit</Link>} />
+        actions={<>{canManage && <Link href={`/medicines?edit=${data.id}`} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-sm hover:bg-muted"><Pencil className="h-4 w-4" aria-hidden /> Edit</Link>}
+          {canDelete && data.active && <Button variant="secondary" onClick={() => setDeleting(true)}><Trash2 className="h-4 w-4 text-danger" aria-hidden /> Delete</Button>}</>} />
+      {deleting && <DeleteMedicineDialog medicine={data} onClose={() => setDeleting(false)} onDone={() => router.push("/medicines")} />}
       <Card className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 p-4 text-sm sm:grid-cols-4 lg:grid-cols-6">
         <dl className="contents">
         {([

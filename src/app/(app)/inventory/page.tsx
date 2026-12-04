@@ -2,10 +2,11 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { PackageX, Printer, SlidersHorizontal, Undo2 } from "lucide-react";
+import { PackageX, Printer, SlidersHorizontal, Trash2, Undo2 } from "lucide-react";
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Modal, PageHeader, Pagination, SearchInput, Select, StatCard, Tabs, TableSkeleton, TableWrap, Textarea, useToast } from "@/components/ui";
 import { useCan, useMoney } from "@/components/app-context";
-import { api, formatDate, formatDateTime, formatNum, qs, useApi, useDebounce } from "@/lib/client";
+import { DeleteMedicineDialog } from "@/components/delete-medicine";
+import { api, formatDate, formatDateTime, formatNum, printInPlace, qs, useApi, useDebounce } from "@/lib/client";
 
 type Batch = { id: string; batchNumber: string; expiryDate: string; quantity: number; purchasePrice: string; salePrice: string; daysLeft: number; setAsideAt: string | null; medicine: { id: string; name: string; genericName: string | null } };
 type BatchList = { items: Batch[]; total: number; page: number; pageSize: number; summary: { units: number; stockValueCost?: string; stockValueRetail: string }; warningDays: number };
@@ -15,6 +16,7 @@ function InventoryInner() {
   const sp = useSearchParams();
   const initial = (sp.get("tab") as Tab) || "batches";
   const [tab, setTab] = useState<Tab>(["batches", "expiry", "aside", "low", "movements"].includes(initial) ? initial : "batches");
+  useEffect(() => { if (["batches", "expiry", "aside", "low", "movements"].includes(initial)) setTab(initial); }, [initial]);
   return (
     <>
       <PageHeader title="Inventory" subtitle="Batch-wise stock, expiry control and a full audit trail of every stock change." />
@@ -28,7 +30,7 @@ function InventoryInner() {
   );
 }
 
-function BatchTable({ rows, onAdjust, showValues, selected, onSelect }: { rows: Batch[]; onAdjust?: (b: Batch) => void; showValues?: boolean; selected?: Set<string>; onSelect?: (ids: string[], on: boolean) => void }) {
+function BatchTable({ rows, onAdjust, onDelete, showValues, selected, onSelect }: { rows: Batch[]; onAdjust?: (b: Batch) => void; onDelete?: (m: Batch["medicine"]) => void; showValues?: boolean; selected?: Set<string>; onSelect?: (ids: string[], on: boolean) => void }) {
   const money = useMoney();
   const seesCost = useCan("cost.view");
   return (
@@ -36,7 +38,7 @@ function BatchTable({ rows, onAdjust, showValues, selected, onSelect }: { rows: 
       <thead><tr className="border-b border-slate-200 dark:border-slate-800">
         {onSelect && <th className="th w-8"><input type="checkbox" aria-label="Choose all on this page" checked={rows.length > 0 && rows.every((r) => selected?.has(r.id))} onChange={(e) => onSelect(rows.map((r) => r.id), e.target.checked)} /></th>}
         <th className="th">Medicine</th><th className="th">Batch</th><th className="th">Expiry</th><th className="th text-right">Qty</th>
-        {seesCost && <th className="th text-right">Cost</th>}<th className="th text-right">Price</th>{showValues && <>{seesCost && <th className="th text-right">Purchase value</th>}<th className="th text-right">Sale value</th></>}{onAdjust && <th className="th text-right">Adjust</th>}
+        {seesCost && <th className="th text-right">Cost</th>}<th className="th text-right">Price</th>{showValues && <>{seesCost && <th className="th text-right">Purchase value</th>}<th className="th text-right">Sale value</th></>}{onAdjust && <th className="th text-right">Adjust</th>}{onDelete && <th className="th text-right">Delete</th>}
       </tr></thead>
       <tbody>
         {rows.map((b) => (
@@ -48,6 +50,7 @@ function BatchTable({ rows, onAdjust, showValues, selected, onSelect }: { rows: 
             <td className="td text-right">{b.quantity}</td>{seesCost && <td className="td text-right">{money(b.purchasePrice)}</td>}<td className="td text-right">{money(b.salePrice)}</td>
             {showValues && <>{seesCost && <td className="td text-right">{money(Number(b.purchasePrice) * b.quantity)}</td>}<td className="td text-right">{money(Number(b.salePrice) * b.quantity)}</td></>}
             {onAdjust && <td className="td text-right"><Button size="sm" variant="ghost" aria-label={`Adjust ${b.medicine.name} batch ${b.batchNumber}`} onClick={() => onAdjust(b)}><SlidersHorizontal className="h-4 w-4" /></Button></td>}
+            {onDelete && <td className="td text-right"><Button size="sm" variant="ghost" aria-label={`Delete ${b.medicine.name} from the inventory`} title="Delete medicine from the inventory" onClick={() => onDelete(b.medicine)}><Trash2 className="h-4 w-4 text-danger" /></Button></td>}
           </tr>
         ))}
       </tbody>
@@ -58,6 +61,8 @@ function BatchTable({ rows, onAdjust, showValues, selected, onSelect }: { rows: 
 function BatchesTab() {
   const money = useMoney();
   const canAdjust = useCan("inventory.adjust");
+  const canDelete = useCan("medicines.delete");
+  const [deleting, setDeleting] = useState<Batch["medicine"] | null>(null);
   const [q, setQ] = useState(""); const [filter, setFilter] = useState("instock"); const [page, setPage] = useState(1);
   const dq = useDebounce(q);
   useEffect(() => setPage(1), [dq, filter]);
@@ -80,10 +85,11 @@ function BatchesTab() {
           </Select>
         </div>
         {error ? <ErrorBox message={error} onRetry={reload} /> : loading && !data ? <TableSkeleton /> : !data?.items.length ? <EmptyState title="No batches match" hint="Stock arrives through Stock entry, or as opening stock when adding a medicine." /> : (
-          <><BatchTable rows={data.items} onAdjust={canAdjust ? setAdjusting : undefined} /><Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} /></>
+          <><BatchTable rows={data.items} onAdjust={canAdjust ? setAdjusting : undefined} onDelete={canDelete ? setDeleting : undefined} /><Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} /></>
         )}
       </Card>
       {adjusting && <AdjustModal batch={adjusting} onClose={() => setAdjusting(null)} onDone={() => { setAdjusting(null); reload(); }} />}
+      {deleting && <DeleteMedicineDialog medicine={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); reload(); }} />}
     </>
   );
 }
@@ -167,7 +173,7 @@ function SupplierReturnsTab() {
     try {
       const r = await api<{ id: string; number: string }>("/api/supplier-returns", { body: { supplierId, reason: rows.map((b) => b.setAsideNote).find(Boolean) ?? "Near or past expiry", items: rows.map((b) => ({ batchId: b.id, quantity: b.quantity })) } });
       toast.success(`${r.number} recorded: credited to the supplier`);
-      window.open(`/invoice/supplier-returns/${r.id}?print=1`, "_blank");
+      printInPlace(`/invoice/supplier-returns/${r.id}`);
       reload();
     } catch (err) {
       toast.error((err as Error).message);
@@ -219,20 +225,26 @@ function SupplierReturnsTab() {
 
 function LowStockTab() {
   const canCreate = useCan("purchases.create");
+  const canDelete = useCan("medicines.delete");
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   const [page, setPage] = useState(1);
   const { data, error, loading, reload } = useApi<{ items: { id: string; name: string; genericName: string | null; stock: number; minStock: number; category: { name: string } | null }[]; total: number; page: number; pageSize: number }>(`/api/medicines?${qs({ stock: "low", page })}`);
   return (
     <Card>
       {error ? <ErrorBox message={error} onRetry={reload} /> : loading && !data ? <TableSkeleton /> : !data?.items.length ? <EmptyState title="Everything is well stocked" /> : (
         <>
-          <TableWrap><thead><tr className="border-b border-slate-200 dark:border-slate-800"><th className="th">Medicine</th><th className="th">Category</th><th className="th text-right">In stock</th><th className="th text-right">Minimum</th></tr></thead>
+          <TableWrap><thead><tr className="border-b border-slate-200 dark:border-slate-800"><th className="th">Medicine</th><th className="th">Category</th><th className="th text-right">In stock</th><th className="th text-right">Minimum</th>{canDelete && <th className="th text-right">Delete</th>}</tr></thead>
             <tbody>{data.items.map((m) => (
               <tr key={m.id} className="border-b border-slate-100 dark:border-slate-800/60"><td className="td"><div className="font-medium">{m.name}</div><div className="text-xs text-fg-muted">{m.genericName}</div></td><td className="td">{m.category?.name ?? "-"}</td>
-                <td className="td text-right">{m.stock === 0 ? <Badge tone="red">Out of stock</Badge> : <Badge tone="amber">{m.stock}</Badge>}</td><td className="td text-right">{m.minStock}</td></tr>))}</tbody></TableWrap>
+                <td className="td text-right">{m.stock === 0 ? <Badge tone="red">Out of stock</Badge> : <Badge tone="amber">{m.stock}</Badge>}</td><td className="td text-right">{m.minStock}</td>
+                {canDelete && <td className="td text-right"><Button size="sm" variant="ghost" aria-label={`Delete ${m.name} from the inventory`} title="Delete medicine from the inventory" onClick={() => setDeleting(m)}><Trash2 className="h-4 w-4 text-danger" /></Button></td>}</tr>))}</tbody></TableWrap>
           <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
-          {canCreate && <div className="border-t border-slate-200 p-3 dark:border-slate-800"><Link href="/stock-entry?new=PURCHASE_BILL" className="text-sm font-medium text-primary hover:underline">Enter a supplier bill to restock</Link></div>}
+          {canCreate && <div className="flex flex-wrap gap-4 border-t border-slate-200 p-3 dark:border-slate-800">
+            <Link href="/orders?tab=reorder" className="text-sm font-medium text-primary hover:underline">Make supply orders for these</Link>
+            <Link href="/stock-entry?new=PURCHASE_BILL" className="text-sm font-medium text-primary hover:underline">Enter a supplier bill to restock</Link></div>}
         </>
       )}
+      {deleting && <DeleteMedicineDialog medicine={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); reload(); }} />}
     </Card>
   );
 }

@@ -48,3 +48,22 @@ export async function importCustomers(ctx: ServiceContext, rows: z.infer<typeof 
     return { created, skipped };
   });
 }
+
+/**
+ * Deletes a customer that never bought or paid anything. One with sales or account entries is made
+ * inactive instead: it leaves the lists and the counter, and its invoices and account stay for the reports.
+ */
+export async function deleteOrDeactivateCustomer(ctx: ServiceContext, id: string): Promise<{ deleted: boolean; deactivated: boolean }> {
+  return runInTx(ctx, async (tx) => {
+    const c = await tx.customer.findUnique({ where: { id }, include: { _count: { select: { sales: true, ledger: true } } } });
+    if (!c) throw new AppError(404, "Customer not found.");
+    if (c._count.sales + c._count.ledger > 0) {
+      await tx.customer.update({ where: { id }, data: { active: false } });
+      await audit(tx, ctx, { action: "customer.deactivate", entity: "Customer", entityId: id, before: { active: c.active }, after: { active: false } });
+      return { deleted: false, deactivated: true };
+    }
+    await tx.customer.delete({ where: { id } });
+    await audit(tx, ctx, { action: "customer.delete", entity: "Customer", entityId: id, before: { name: c.name, phone: c.phone } });
+    return { deleted: true, deactivated: false };
+  });
+}

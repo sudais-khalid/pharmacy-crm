@@ -12,7 +12,7 @@ export const GET = route("inventory.view", async ({ req, db, user }) => {
   const days = parseInt(sp.get("days") || "", 10) || setting.expiryWarningDays;
   const today = todayStr();
 
-  const where: Prisma.BatchWhereInput = {};
+  const where: Prisma.BatchWhereInput = { medicine: { active: true } };
   if (filter === "instock") Object.assign(where, { quantity: { gt: 0 }, expiryDate: { gte: dateOnly(today) } });
   if (filter === "expiring") Object.assign(where, { quantity: { gt: 0 }, expiryDate: { gte: dateOnly(today), lte: dateOnly(addDays(today, days)) } });
   if (filter === "expired") Object.assign(where, { quantity: { gt: 0 }, expiryDate: { lt: dateOnly(today) } });
@@ -26,7 +26,7 @@ export const GET = route("inventory.view", async ({ req, db, user }) => {
     db.batch.findMany({ where, skip, take, orderBy: [{ expiryDate: "asc" }, { createdAt: "asc" }], include: { medicine: { select: { id: true, name: true, genericName: true, unit: true } } } }),
     db.$queryRaw<{ units: number; cost: Prisma.Decimal; retail: Prisma.Decimal }[]>`
       SELECT COALESCE(SUM(quantity),0)::int AS units, COALESCE(SUM(quantity*"purchasePrice"),0) AS cost, COALESCE(SUM(quantity*"salePrice"),0) AS retail
-      FROM "Batch" WHERE "expiryDate" >= ${today}::date AND quantity > 0`,
+      FROM "Batch" WHERE "expiryDate" >= ${today}::date AND quantity > 0 AND "medicineId" IN (SELECT id FROM "Medicine" WHERE active)`,
   ]);
   const todayMs = dateOnly(today).getTime();
   return {

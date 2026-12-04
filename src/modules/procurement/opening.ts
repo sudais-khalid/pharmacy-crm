@@ -47,3 +47,25 @@ export async function importSuppliers(ctx: ServiceContext, rows: z.infer<typeof 
     return { created, skipped };
   });
 }
+
+/**
+ * Deletes a supplier that was never used (no bills, payments, stock entries, orders or returns), with its
+ * catalog. A supplier with history is made inactive instead: it leaves the lists and pickers, and its
+ * bills and account stay for the reports. Restore it from its Edit form (Active).
+ */
+export async function deleteOrDeactivateSupplier(ctx: ServiceContext, id: string): Promise<{ deleted: boolean; deactivated: boolean }> {
+  return runInTx(ctx, async (tx) => {
+    const s = await tx.supplier.findUnique({ where: { id }, include: { _count: { select: { purchases: true, ledger: true, intakes: true, orders: true, returns: true } } } });
+    if (!s) throw new AppError(404, "Supplier not found.");
+    if (Object.values(s._count).some((n) => n > 0)) {
+      await tx.supplier.update({ where: { id }, data: { active: false } });
+      await audit(tx, ctx, { action: "supplier.deactivate", entity: "Supplier", entityId: id, before: { active: s.active }, after: { active: false } });
+      return { deleted: false, deactivated: true };
+    }
+    await tx.supplierProduct.deleteMany({ where: { supplierId: id } });
+    await tx.supplierItemAlias.deleteMany({ where: { supplierId: id } });
+    await tx.supplier.delete({ where: { id } });
+    await audit(tx, ctx, { action: "supplier.delete", entity: "Supplier", entityId: id, before: { name: s.name, phone: s.phone } });
+    return { deleted: true, deactivated: false };
+  });
+}

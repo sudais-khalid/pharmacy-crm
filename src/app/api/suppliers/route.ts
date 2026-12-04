@@ -6,7 +6,8 @@ export const GET = route("suppliers.view", async ({ req, db }) => {
   const { page, pageSize, skip, take, sp } = pageParams(req);
   const q = sp.get("q")?.trim();
   const where: Prisma.SupplierWhereInput = {};
-  if (sp.get("active") === "1") where.active = true;
+  if (sp.get("active") === "1" || sp.get("status") === "active") where.active = true;
+  if (sp.get("status") === "inactive") where.active = false;
   if (q) where.OR = [{ name: { contains: q, mode: "insensitive" } }, { contactPerson: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }];
   const [total, rows] = await Promise.all([db.supplier.count({ where }), db.supplier.findMany({ where, skip, take, orderBy: { name: "asc" } })]);
   const sums = await db.supplierLedger.groupBy({ by: ["supplierId"], where: { supplierId: { in: rows.map((r) => r.id) } }, _sum: { debit: true, credit: true } });

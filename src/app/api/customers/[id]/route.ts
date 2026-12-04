@@ -1,5 +1,5 @@
 import { route, readJson, AppError } from "@/lib/api";
-import { customerSchema } from "@/modules/customers";
+import { customerSchema, deleteOrDeactivateCustomer } from "@/modules/customers";
 import { D, ZERO } from "@/lib/money";
 
 export const GET = route("customers.view", async ({ params, db }) => {
@@ -38,5 +38,7 @@ export const GET = route("customers.view", async ({ params, db }) => {
 export const PUT = route("customers.manage", async ({ req, params, db }) =>
   db.customer.update({ where: { id: params.id }, data: customerSchema.parse(await readJson(req)) }),
 );
+
+export const DELETE = route("customers.manage", async ({ params, svc }) => deleteOrDeactivateCustomer(svc, params.id));
 
 export const dynamic = "force-dynamic";

@@ -22,7 +22,7 @@ const ok = (name, got, want) => {
 
 /** Route files with an id segment and the requests that cover them. {x} is replaced by the other pharmacy's ids. */
 const ROUTES = {
-  "customers/[id]": [["GET", "/api/customers/{customer}"], ["PUT", "/api/customers/{customer}", { name: "Hijacked" }]],
+  "customers/[id]": [["GET", "/api/customers/{customer}"], ["PUT", "/api/customers/{customer}", { name: "Hijacked" }], ["DELETE", "/api/customers/{customer}"]],
   "customers/[id]/payments": [["POST", "/api/customers/{customer}/payments", { amount: 1, method: "CASH" }]],
   "suppliers/[id]/catalog": [["GET", "/api/suppliers/{supplier}/catalog"], ["POST", "/api/suppliers/{supplier}/catalog", { medicineId: "{medicine:own}" }]],
   "suppliers/[id]/catalog/[itemId]": [["DELETE", "/api/suppliers/{supplier}/catalog/{catalogItem}"]],
@@ -42,7 +42,7 @@ const ROUTES = {
   "purchases/[id]": [["GET", "/api/purchases/{purchase}"]],
   "sales/[id]": [["GET", "/api/sales/{sale}"]],
   "sales/[id]/cancel": [["POST", "/api/sales/{sale}/cancel", { reason: "cross-tenant attempt" }]],
-  "suppliers/[id]": [["GET", "/api/suppliers/{supplier}"], ["PUT", "/api/suppliers/{supplier}", { name: "Hijacked" }]],
+  "suppliers/[id]": [["GET", "/api/suppliers/{supplier}"], ["PUT", "/api/suppliers/{supplier}", { name: "Hijacked" }], ["DELETE", "/api/suppliers/{supplier}"]],
   "suppliers/[id]/payments": [["POST", "/api/suppliers/{supplier}/payments", { amount: 1, method: "CASH" }]],
   "users/[id]": [["PUT", "/api/users/{user}", { name: "Hijacked" }]],
   "users/[id]/[action]": [["POST", "/api/users/{user}/reset-link"], ["POST", "/api/users/{user}/temporary-password"], ["POST", "/api/users/{user}/logout"]],

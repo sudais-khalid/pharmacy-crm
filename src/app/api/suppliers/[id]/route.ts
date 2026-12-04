@@ -1,5 +1,5 @@
 import { route, readJson, AppError } from "@/lib/api";
-import { supplierSchema } from "@/modules/procurement";
+import { deleteOrDeactivateSupplier, supplierSchema } from "@/modules/procurement";
 import { D, ZERO } from "@/lib/money";
 
 export const GET = route("suppliers.view", async ({ params, db }) => {
@@ -22,5 +22,7 @@ export const GET = route("suppliers.view", async ({ params, db }) => {
 export const PUT = route("suppliers.manage", async ({ req, params, db }) =>
   db.supplier.update({ where: { id: params.id }, data: supplierSchema.parse(await readJson(req)) }),
 );
+
+export const DELETE = route("suppliers.manage", async ({ params, svc }) => deleteOrDeactivateSupplier(svc, params.id));
 
 export const dynamic = "force-dynamic";

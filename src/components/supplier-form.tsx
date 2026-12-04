@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Button, Checkbox, Field, Input, Modal, Textarea, useToast } from "@/components/ui";
+import { Button, Checkbox, ConfirmDialog, Field, Input, Modal, Textarea, useToast } from "@/components/ui";
 import { ApiError, api } from "@/lib/client";
 
 export type Supplier = { id: string; name: string; contactPerson: string | null; phone: string | null; email: string | null; address: string | null; paymentTerms: string | null; notes: string | null; active: boolean; balance?: string };
@@ -31,3 +31,23 @@ export function SupplierForm({ supplier, onClose, onSaved }: { supplier: Supplie
   );
 }
 
+
+/** Deletes a supplier; one with bills or payments is made inactive instead, keeping its history. */
+export function DeleteSupplierDialog({ supplier, onClose, onDone }: { supplier: Supplier; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function remove() {
+    setBusy(true);
+    try {
+      const r = await api<{ deleted: boolean }>(`/api/suppliers/${supplier.id}`, { method: "DELETE" });
+      toast.success(r.deleted ? `${supplier.name} deleted` : `${supplier.name} removed from the lists. Its bills and payments are kept for the reports.`);
+      onDone();
+    } catch (err) { toast.error((err as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <ConfirmDialog open danger loading={busy} title="Delete supplier?" confirmLabel="Delete" onClose={onClose} onConfirm={remove}
+      message={<><p><b>{supplier.name}</b> will be removed from the supplier lists and pickers.</p>
+        {Number(supplier.balance ?? 0) > 0 && <p className="mt-2 font-medium text-danger">You still owe this supplier {Number(supplier.balance).toFixed(2)}.</p>}
+        <p className="mt-2">If it already has bills, payments or orders, that history is kept for the reports and the supplier can be brought back later (Suppliers, show Deleted, Edit, tick Active).</p></>} />
+  );
+}

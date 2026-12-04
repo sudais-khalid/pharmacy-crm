@@ -1,13 +1,13 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ArrowLeft, HandCoins, Pencil, Printer } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, HandCoins, Pencil, Printer, Trash2 } from "lucide-react";
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Modal, PageHeader, Select, StatCard, Tabs, TableWrap, Spinner, useToast } from "@/components/ui";
 import { useApp, useCan, useMoney } from "@/components/app-context";
 import { HistoryList } from "@/components/history";
 import { api, formatDate, formatDateTime, useApi } from "@/lib/client";
-import { SupplierForm, type Supplier } from "@/components/supplier-form";
+import { DeleteSupplierDialog, SupplierForm, type Supplier } from "@/components/supplier-form";
 import { CatalogTab } from "./catalog-tab";
 import { OrdersTab, ReturnsTab } from "./orders-tab";
 
@@ -24,7 +24,8 @@ export default function SupplierDetail() {
   const [tab, setTab] = useState<"ledger" | "purchases" | "payments" | "catalog" | "orders" | "returns" | "history">("ledger");
   const seesPurchases = useCan("purchases.view");
   const canAudit = useCan("audit.view");
-  const [paying, setPaying] = useState(false); const [editing, setEditing] = useState(false);
+  const router = useRouter();
+  const [paying, setPaying] = useState(false); const [editing, setEditing] = useState(false); const [deleting, setDeleting] = useState(false);
   const [amount, setAmount] = useState(""); const [method, setMethod] = useState("CASH"); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
   if (error) return <ErrorBox message={error} onRetry={reload} />;
   if (loading || !data) return <Spinner />;
@@ -41,6 +42,7 @@ export default function SupplierDetail() {
       <PageHeader title={s.name} subtitle={[s.contactPerson, s.phone, s.email].filter(Boolean).join(" · ") || "No contact details"}
         actions={<><Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print statement</Button>
           {canManage && <Button variant="secondary" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Edit</Button>}
+          {canManage && s.active && <Button variant="secondary" onClick={() => setDeleting(true)}><Trash2 className="h-4 w-4 text-danger" /> Delete</Button>}
           {canManage && Number(data.balance) > 0 && <Button onClick={() => { setAmount(String(data.balance)); setPaying(true); }}><HandCoins className="h-4 w-4" /> Make payment</Button>}</>} />
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Outstanding payable" value={money(data.balance)} tone={Number(data.balance) > 0 ? "amber" : "green"} icon={<span className="font-bold">₨</span>} />
@@ -72,6 +74,7 @@ export default function SupplierDetail() {
           <Field label="Note (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         </form>
       </Modal>
+      {deleting && <DeleteSupplierDialog supplier={{ ...s, balance: data.balance }} onClose={() => setDeleting(false)} onDone={() => router.push("/suppliers")} />}
       {editing && <SupplierForm supplier={s} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); }} />}
     </>
   );
